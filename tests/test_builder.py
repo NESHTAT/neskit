@@ -9,6 +9,7 @@ from neskit.builder import (
     Block,
     Draft,
     Page,
+    Step,
     actions_draft,
     finance_draft,
     python_source,
@@ -115,7 +116,7 @@ def test_design_export_and_old_motion():
     draft = Draft((Block("title", "Welcome", style=style),))
     assert restore(serialize(draft)) == draft
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/24", "neskit/18"))
+        restore(serialize(draft).replace("neskit/25", "neskit/18"))
     assert (
         "position='right', align='center', weight=700, radius=18, border='#123ABC'"
         in python_source(draft)
@@ -129,7 +130,7 @@ def test_container_bindings_and_export():
     draft = Draft((group, count, action, Block("text", "Outside")), columns=2)
     assert restore(serialize(draft)) == draft
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/24", "neskit/19"))
+        restore(serialize(draft).replace("neskit/25", "neskit/19"))
     with pytest.raises(ValueError):
         draft.place(0, "card")
     with pytest.raises(ValueError):
@@ -165,6 +166,52 @@ def test_linked_chart_moves_and_legacy_drafts():
         Draft((Block("chart", "Plan", "A:20", source=1),))
 
 
+def test_sequence_dependencies():
+    button = Block(
+        "action",
+        "Start",
+        "set:10",
+        source=2,
+        steps=(Step("count", "add:3"), Step("hint", "toggle")),
+        message="Ready ' {ok}",
+    )
+    draft = Draft(
+        (
+            button,
+            Block("slider", "People", "0"),
+            Block("counter", "Count", "0", uid="count"),
+            Block("text", "Note", uid="hint"),
+        )
+    )
+    moved = draft.reorder(2, 0)
+    assert restore(serialize(moved)) == moved
+    code = python_source(moved)
+    compile(code, "app.py", "exec")
+    assert (
+        code.index("value_3.set(10)")
+        < code.index("value_1.update(lambda n: n + 3)")
+        < code.index("block_4.set_visibility")
+        < code.index("ui.notify(")
+    )
+    copy = draft.copies([0, 1, 2, 3])
+    assert copy[0].steps[0].target == copy[2].uid
+    with pytest.raises(ValueError):
+        draft.reorder(2, None)
+    with pytest.raises(ValueError):
+        restore(serialize(draft).replace("neskit/25", "neskit/24"))
+    with pytest.raises(ValueError):
+        Step("count", "page:/")
+    with pytest.raises(ValueError):
+        Draft(
+            (
+                button,
+                Block("slider", "People", "0"),
+                Block("text", "Bad", uid="count"),
+                Block("text", "Note", uid="hint"),
+            )
+        )
+
+
 def test_formula_references():
     total = Block("formula", "Materials", "*", text_refs=("people", "items"))
     people = Block("slider", "People", "8", uid="people")
@@ -176,7 +223,7 @@ def test_formula_references():
         in python_source(draft)
     )
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/24", "neskit/23"))
+        restore(serialize(draft).replace("neskit/25", "neskit/23"))
     with pytest.raises(ValueError):
         Draft((total, people, Block("text_input", "Items", uid="items")))
     with pytest.raises(ValueError):
@@ -205,7 +252,7 @@ def test_live_text_forward_refs_and_copies():
     with pytest.raises(ValueError):
         draft.reorder(2, None)
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/24", "neskit/22"))
+        restore(serialize(draft).replace("neskit/25", "neskit/22"))
     with pytest.raises(ValueError):
         Draft((Block("text", "{1}", text_refs=("missing",)),))
     with pytest.raises(ValueError):
@@ -224,7 +271,7 @@ def test_conditional_layout():
     assert draft.reorder(2, 0).blocks[2].condition_uid == "name"
     compile(python_source(draft), "app.py", "exec")
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/24", "neskit/21"))
+        restore(serialize(draft).replace("neskit/25", "neskit/21"))
     with pytest.raises(ValueError):
         draft.reorder(2, None)
     with pytest.raises(ValueError):
@@ -258,7 +305,7 @@ def test_visual_actions_and_routes():
     assert "block_2.set_visibility(False)" in code
     assert "app.navigate('/more')" in code
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/24", "neskit/20"))
+        restore(serialize(draft).replace("neskit/25", "neskit/20"))
     with pytest.raises(ValueError):
         serialize(draft.screen(0))
     with pytest.raises(ValueError):

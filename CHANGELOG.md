@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a46 · Button sequences
+
+- Run up to five ordered value and visibility actions on one click, with an optional confirmation message. Navigation remains a single action.
+- Export a named Python callback. New draft format: `neskit/25`.
+
 ## 0.1.0a45 · Visual formulas
 
 - Choose two numeric controls and an arithmetic operation in Builder. Division by zero shows `—` until the denominator changes.
