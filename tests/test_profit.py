@@ -15,7 +15,7 @@ def test_profit_snapshot(tmp_path):
     draft = restore(serialize(profit_desk()))
     assert "cost='Cost'" in python_source(draft)
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/22", "neskit/17"))
+        restore(serialize(draft).replace("neskit/24", "neskit/17"))
     links = draft.links()
     workspace = Workspace(tmp_path)
     workspace.create_draft("demo", draft)
