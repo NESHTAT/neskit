@@ -5,6 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ page.title | e }} · {{ config.site_name | e }}</title>
   <meta name="description" content="{{ config.site_description | e }}">
+  <link rel="canonical" href="{{ page.canonical_url | e }}">
+  <meta property="og:url" content="{{ page.canonical_url | e }}">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{ page.title | e }} · {{ config.site_name | e }}">
+  <meta property="og:description" content="{{ config.site_description | e }}">
+  <meta property="og:image" content="{{ config.site_url | e }}screens/neskit.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Neskit — build web apps visually or in Python">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" sizes="any" href="{{ 'assets/favicon.svg' | url }}?v=4">
   <link rel="stylesheet" href="{{ 'site.css' | url }}?v=motion4">
   <link rel="stylesheet" href="{{ 'motion.css' | url }}">
@@ -64,6 +74,7 @@
   <div class="shell">
     <nav id="tree" aria-label="Documentation">
       <div class="root"><span>~/</span>neskit</div>
+      <a href="https://github.com/NESHTAT/neskit">GitHub · NESHTAT/neskit</a>
       {% for section in nav.items %}
         <details open>
           <summary>{{ section.title }}</summary>

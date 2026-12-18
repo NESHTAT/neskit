@@ -20,7 +20,7 @@ dependencies = ["nicegui==4.2.0", "aiohttp>=3.12,<4", "starlette>=0.49,<2", "wat
 
 [project.urls]
 Repository = "https://github.com/NESHTAT/neskit"
-Documentation = "https://neshtat.github.io/neskit/"
+Documentation = "https://neskit.neshtat.ru/"
 Issues = "https://github.com/NESHTAT/neskit/issues"
 
 [project.scripts]

@@ -4,7 +4,7 @@
 
 ### Build web apps visually or in Python
 
-**[Explore the API](https://neshtat.github.io/neskit/)** · **[Visual builder](https://neshtat.github.io/neskit/builder/)** · [Русская документация](https://neshtat.github.io/neskit/ru/)
+**[Explore the API](https://neskit.neshtat.ru/)** · [Quick start](#try-the-visual-builder) · [Visual builder](https://neskit.neshtat.ru/builder/) · [Русская документация](https://neskit.neshtat.ru/ru/) · [Apache 2.0](LICENSE)
 
 </div>
 
@@ -16,7 +16,7 @@ Apps run locally without a Node.js server or an AI account.
 **Предварительная версия 0.1.0a43.** Собирайте веб-приложения на холсте
 или пишите их на Python. [Как запустить первое приложение](docs/ru.md).
 
-![Neskit Builder with a conditional project form](docs/screens/builder-rules.png)
+[![Neskit Builder with a conditional project form](docs/screens/builder-rules.png)](https://neskit.neshtat.ru/builder/)
 
 **Source preview · 0.1.0a43.** For trusted local use. The API can change.
 Install from source; this is not a qualified Public Alpha or a PyPI release.
