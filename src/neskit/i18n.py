@@ -62,6 +62,7 @@ def switcher() -> None:
 
 
 RU = {
+    "Use a whole number between 0 and 1200": "Минимальная высота — от 0 до 1200 px или пустое поле.",
     "Pottery workshop": "Мастерская керамики",
     "Calculate clay portions with two sliders and change both with one button.": "Рассчитайте запас глины двумя ползунками и измените оба значения одной кнопкой.",
     "Participants": "Участников",

@@ -20,13 +20,17 @@ CSS = """
 .builder-preview .nk-block.drop-before {box-shadow:0 -4px 0 #4163ec}
 .builder-preview .nk-block.drop-after {box-shadow:0 4px 0 #4163ec}
 .builder-preview.canvas-end {box-shadow:inset 0 -4px 0 #4163ec}
-.canvas-grab,.canvas-resize {position:absolute;z-index:2;display:none;background:#3458d9;border:1px solid white}
+.canvas-grab,.canvas-resize,.canvas-height {position:absolute;z-index:2;display:none;background:#3458d9;border:1px solid white}
 .canvas-grab {left:-11px;top:-11px;width:17px;height:24px;cursor:grab;border-radius:4px;
  background-image:radial-gradient(white 1px,transparent 1.2px);background-size:5px 5px}
 .canvas-resize {right:-10px;top:50%;margin-top:-10px;width:11px;height:20px;cursor:ew-resize;
  border-radius:4px;touch-action:none}
 .nk-block[style*="margin-left"]:not([style*="margin-right"])>.canvas-resize {left:-10px;right:auto}
-.builder-grid:not(.wide-preview) .nk-block:is(:hover,.is-selected,:focus-visible)>:is(.canvas-grab,.canvas-resize){display:block}
+.canvas-height {bottom:-10px;left:50%;margin-left:-12px;width:24px;height:12px;border-radius:4px;
+ cursor:ns-resize;touch-action:none}
+.builder-grid:not(.wide-preview) .nk-block:is(:hover,.is-selected,:focus-visible,.is-sizing)>:is(.canvas-grab,.canvas-resize,.canvas-height){display:block}
+.nk-block.is-sizing::after {content:attr(data-size);position:absolute;bottom:6px;right:6px;z-index:4;
+ background:#1745df;color:white;font:600 14px/1.4 system-ui;padding:3px 8px;border-radius:6px;pointer-events:none}
 .builder-inspect {border-top:1px solid #ddd;padding-top:14px}
 .builder-inspect .q-field {min-width:0;width:100%}
 .builder-inspect .inspect-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%}
@@ -37,27 +41,52 @@ CSS = """
 .canvas-empty {width:100%;text-align:center;padding:18px 8px;border:1px dashed #8297ed;color:var(--ok-muted)}
 .builder-preview .canvas-container.drop-inside {outline:2px solid #4163ec;background:#4163ec12}
 .builder-preview .canvas-container:has(.nk-block:hover)>.canvas-grab,
-.builder-preview .canvas-container:has(.nk-block:hover)>.canvas-resize {visibility:hidden}
+.builder-preview .canvas-container:has(.nk-block:hover)>:is(.canvas-resize,.canvas-height) {visibility:hidden}
 """
 
 RESIZE = """e => {
     if (e.button !== 0 || !e.isPrimary) return;
     e.preventDefault(); e.stopPropagation();
     const handle=e.currentTarget, box=handle.parentElement;
-    const original=box.style.width, start=parseFloat(original), left=e.clientX;
+    const vertical=handle.classList.contains('canvas-height');
+    const property=vertical?'minHeight':'width', original=box.style[property];
+    const rect=box.getBoundingClientRect();
+    const start=vertical?Math.round(rect.height):parseFloat(original);
     const direction=box.style.marginRight==='auto' ? 2 : box.style.marginLeft==='auto' ? -1 : 1;
-    const scale=direction*start / box.getBoundingClientRect().width;
-    let width=start;
+    const scale=direction*start / rect.width;
+    let value=start;
     handle.setPointerCapture(e.pointerId);
+    box.classList.add('is-sizing');
+    const showSize=()=>box.dataset.size=vertical?`${value} px`:`${value}%`;
+    showSize();
     handle.onpointermove = move => {
-        width=Math.max(25, Math.min(100, Math.round(start+(move.clientX-left)*scale)));
-        box.style.width=width+'%';
+        if(move.pointerId!==e.pointerId)return;
+        value=vertical
+          ? Math.max(0,Math.min(1200,Math.round(start+move.clientY-e.clientY)))
+          : Math.max(25,Math.min(100,Math.round(start+(move.clientX-e.clientX)*scale)));
+        box.style[property]=value+(vertical?'px':'%');
+        showSize();
     };
-    handle.onlostpointercapture = () => {
-        handle.onpointermove=handle.onpointerup=handle.onlostpointercapture=null;
-        box.style.width=original;
+    const cancel=event=>{
+        if(event.key!=='Escape')return;
+        event.preventDefault();event.stopPropagation();
+        finish(false);
     };
-    handle.onpointerup = () => {if (width !== start) emit(width)};
+    const finish=commit=>{
+        document.removeEventListener('keydown',cancel,true);
+        window.removeEventListener('blur',abort);
+        handle.onpointermove=handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=null;
+        if(handle.hasPointerCapture(e.pointerId))handle.releasePointerCapture(e.pointerId);
+        box.style[property]=original;
+        box.classList.remove('is-sizing');
+        delete box.dataset.size;
+        if(commit && value!==start)emit(value);
+    };
+    const abort=()=>finish(false);
+    document.addEventListener('keydown',cancel,true);
+    window.addEventListener('blur',abort);
+    handle.onpointercancel=handle.onlostpointercapture=abort;
+    handle.onpointerup=up=>{if(up.pointerId===e.pointerId)finish(true)};
 }"""
 
 
@@ -311,7 +340,7 @@ class Canvas:
             js_handler="e=>{if(!e.target.closest('.wide-preview'))emit()}",
         )
         ui.element("div").classes("canvas-grab").props(
-            'draggable="true" title="Drag block"'
+            f'draggable="true" title="{t("Drag block", "Переместить блок")}"'
         ).on(
             "dragstart",
             js_handler=f"""e=>{{
@@ -321,17 +350,30 @@ class Canvas:
         }}""",
         )
 
-        def resize(event: events.GenericEventArguments) -> None:
-            if (
-                type(event.args) is int
-                and 25 <= event.args <= 100
-                and self.frames.get(uid) is frame
-            ):
+        def handle(css: str, title: str, vertical: bool) -> None:
+            def resize(event: events.GenericEventArguments) -> None:
+                value = event.args
+                if type(value) is not int or self.frames.get(uid) is not frame:
+                    return
+                style = self.draft.blocks[i].style
+                if vertical and 0 <= value <= 1200:
+                    changed = replace(style, min_height=value)
+                elif not vertical and 25 <= value <= 100:
+                    changed = replace(style, width=value)
+                else:
+                    return
                 self.selected = uid
-                self.apply(i, replace(self.draft.blocks[i].style, width=event.args))
+                self.apply(i, changed)
 
-        ui.element("div").classes("canvas-resize").props('title="Resize width"').on(
-            "pointerdown", resize, js_handler=RESIZE
+            ui.element("div").classes(css).props(f'title="{title}"').on(
+                "pointerdown", resize, js_handler=RESIZE
+            )
+
+        handle("canvas-resize", t("Resize width", "Изменить ширину"), False)
+        handle(
+            "canvas-height",
+            t("Resize minimum height", "Изменить минимальную высоту"),
+            True,
         )
         with ui.context_menu():
             ui.menu_item(t("Properties"), lambda: self.select(uid))
@@ -400,6 +442,11 @@ class Canvas:
                 width = ui.input(
                     t("Width (%)", "Ширина (%)"), value=str(style.width)
                 ).props("outlined dense inputmode=numeric maxlength=3")
+                height = ui.input(
+                    t("Min height (px)", "Мин. высота (px)"),
+                    value=str(style.min_height) if style.min_height else "",
+                    placeholder=t("Auto", "Авто"),
+                ).props("outlined dense inputmode=numeric maxlength=4")
                 padding = ui.input(
                     t("Padding (px)", "Отступ (px)"), value=str(style.padding)
                 ).props("outlined dense inputmode=numeric maxlength=2")
@@ -496,6 +543,7 @@ class Canvas:
                         padding.value,
                         size.value or "0",
                         radius.value or "0",
+                        height.value or "0",
                     ]
                     if not all(v.isdecimal() for v in values):
                         raise ValueError("Use whole numbers for sizes")
@@ -515,6 +563,7 @@ class Canvas:
                         weight=weight.value,
                         radius=int(values[3]) if radius.value else -1,
                         border=border.value.strip(),
+                        min_height=int(values[4]),
                     )
                 except ValueError as exc:
                     error.set_text(t(str(exc)) if commit or copy else "")
@@ -542,6 +591,7 @@ class Canvas:
 
             for control in (
                 width,
+                height,
                 padding,
                 size,
                 ink,

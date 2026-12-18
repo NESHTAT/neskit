@@ -17,7 +17,7 @@ def test_parent_required_across_pages():
     with pytest.raises(ValueError):
         serialize(replace(draft, blocks=()))
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/25", "neskit/13"))
+        restore(serialize(draft).replace("neskit/26", "neskit/13"))
 
 
 def test_linked_record_lifecycle(tmp_path):

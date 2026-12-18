@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a48 · Canvas sizing
+
+- Resize minimum height with a bottom handle or the inspector. See dimensions while dragging and cancel with Escape.
+- Preserve minimum height in Python and `neskit/26` drafts. Older styles retain their generated source.
+
 ## 0.1.0a47 · Pottery workshop
 
 - Try a bilingual calculator on the documentation site and download its editable draft or Python app.

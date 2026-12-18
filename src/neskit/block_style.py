@@ -6,7 +6,7 @@ from dataclasses import dataclass, fields
 from nicegui import ui
 
 EFFECTS = {"none": "None", "fade": "Fade", "rise": "Rise", "zoom": "Zoom"}
-DESIGN_KEYS = ("position", "align", "weight", "radius", "border")
+DESIGN_KEYS = ("position", "align", "weight", "radius", "border", "min_height")
 
 
 @dataclass(frozen=True)
@@ -23,6 +23,7 @@ class BlockStyle:
     weight: int = 0
     radius: int = -1
     border: str = ""
+    min_height: int = 0
 
     def __post_init__(self) -> None:
         if any(
@@ -48,6 +49,7 @@ class BlockStyle:
             (self.padding, 0, 48),
             (self.size, 0, 64),
             (self.radius, -1, 48),
+            (self.min_height, 0, 1200),
         ):
             if type(value) is not int or not low <= value <= high:
                 raise ValueError(f"Use a whole number between {low} and {high}")
@@ -77,6 +79,8 @@ class BlockStyle:
 
     def decorate(self, box: ui.column) -> None:
         styles = [f"width:{self.width}%", f"padding:{self.padding}px"]
+        if self.min_height:
+            styles.append(f"min-height:{self.min_height}px")
         if self.position != "left":
             styles.append("margin-left:auto")
         if self.position == "center":

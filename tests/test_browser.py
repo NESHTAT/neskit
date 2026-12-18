@@ -762,6 +762,36 @@ def test_container_canvas(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_canvas_height(page):
+    page.set_viewport_size({"width": 1440, "height": 1080})
+    page.goto(page.url + "builder?example=workshop")
+    box = page.locator('.builder-preview [data-uid="title"]')
+    box.click()
+    height = page.get_by_label("Min height (px)", exact=True)
+    expect(height).to_have_value("")
+    for cancel in (True, False):
+        grip = box.locator(".canvas-height")
+        grip.hover()
+        rect = grip.bounding_box()
+        page.mouse.down()
+        page.mouse.move(rect["x"] + 12, rect["y"] + 106, steps=6)
+        expect(box).to_have_attribute(
+            "data-size", box.evaluate("el=>el.style.minHeight.replace('px',' px')")
+        )
+        if cancel:
+            page.keyboard.press("Escape")
+        page.mouse.up()
+        if cancel:
+            expect(box).to_have_css("min-height", "26px")
+            expect(height).to_have_value("")
+    expect(height).not_to_have_value("")
+    assert int(height.input_value()) >= 100
+    expect(box).to_have_css("min-height", height.input_value() + "px")
+    page.get_by_role("button", name="Undo", exact=True).click()
+    expect(box).to_have_css("min-height", "26px")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_canvas_design(page):
     page.set_viewport_size({"width": 1500, "height": 1000})
     page.set_default_timeout(6000)
