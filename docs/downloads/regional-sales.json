@@ -1,0 +1,9 @@
+{
+  "data": {
+    "items": [
+      {"Region": "East", "Units": 120},
+      {"Region": "West", "Units": 80},
+      {"Region": "East", "Units": 30}
+    ]
+  }
+}

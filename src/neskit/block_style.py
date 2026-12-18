@@ -1,0 +1,107 @@
+"""Bounded visual settings shared by Builder and exported Python."""
+
+import re
+from dataclasses import dataclass, fields
+
+from nicegui import ui
+
+EFFECTS = {"none": "None", "fade": "Fade", "rise": "Rise", "zoom": "Zoom"}
+DESIGN_KEYS = ("position", "align", "weight", "radius", "border")
+
+
+@dataclass(frozen=True)
+class BlockStyle:
+    width: int = 100
+    padding: int = 0
+    size: int = 0
+    color: str = ""
+    background: str = ""
+    motion: str = "none"
+    duration: int = 320
+    position: str = "left"
+    align: str = "left"
+    weight: int = 0
+    radius: int = -1
+    border: str = ""
+
+    def __post_init__(self) -> None:
+        if any(
+            v not in ("left", "center", "right") for v in (self.position, self.align)
+        ):
+            raise ValueError("Choose left, center or right")
+        if type(self.weight) is not int or self.weight not in (
+            0,
+            300,
+            400,
+            500,
+            600,
+            700,
+        ):
+            raise ValueError("Choose a supported font weight")
+        if not isinstance(self.motion, str) or self.motion not in EFFECTS:
+            raise ValueError("Choose a supported entrance effect")
+        if self.motion == "none" and self.duration != 320:
+            raise ValueError("Choose an effect before setting duration")
+        for value, low, high in (
+            (self.duration, 100, 1500),
+            (self.width, 25, 100),
+            (self.padding, 0, 48),
+            (self.size, 0, 64),
+            (self.radius, -1, 48),
+        ):
+            if type(value) is not int or not low <= value <= high:
+                raise ValueError(f"Use a whole number between {low} and {high}")
+        if 0 < self.size < 12:
+            raise ValueError("Text must be at least 12 px")
+        for color in (self.color, self.background, self.border):
+            if not isinstance(color, str) or (
+                color and not re.fullmatch(r"#[a-fA-F0-9]{6}", color)
+            ):
+                raise ValueError("Use #RRGGBB or leave the color empty")
+
+    def source(self) -> str:
+        # Preserve generated Python byte-for-byte for existing styled projects.
+        args = [
+            f"{f.name}={getattr(self, f.name)!r}"
+            for f in fields(self)
+            if (f.name in ("motion", "duration") and self.motion != "none")
+            or f.name in ("width", "padding", "size", "color", "background")
+            or getattr(self, f.name) != f.default
+        ]
+        return "BlockStyle(" + ", ".join(args) + ")"
+
+    def frame(self) -> ui.column:
+        box = ui.column().classes("ok-flow nk-block min-w-0")
+        self.decorate(box)
+        return box
+
+    def decorate(self, box: ui.column) -> None:
+        styles = [f"width:{self.width}%", f"padding:{self.padding}px"]
+        if self.position != "left":
+            styles.append("margin-left:auto")
+        if self.position == "center":
+            styles.append("margin-right:auto")
+        if self.align != "left":
+            styles.append(f"--nk-align:{self.align}")
+        if self.weight:
+            styles.append(f"--nk-weight:{self.weight}")
+        if self.motion != "none":
+            styles.extend(
+                [
+                    f"--nk-enter:nk-enter-{self.motion}",
+                    f"--nk-duration:{self.duration}ms",
+                ]
+            )
+        if self.size:
+            styles.append(f"--nk-type:{self.size}px")
+        if self.color:
+            styles.extend([f"color:{self.color}", f"--ok-ink:{self.color}"])
+        if self.background:
+            styles.append(f"background-color:{self.background}")
+        if self.border:
+            styles.append(f"border:1px solid {self.border}")
+        if self.radius >= 0:
+            styles.append(f"border-radius:{self.radius}px")
+        elif self.background or self.border:
+            styles.append("border-radius:min(12px,var(--ok-radius))")
+        box.style(replace=";".join(styles))

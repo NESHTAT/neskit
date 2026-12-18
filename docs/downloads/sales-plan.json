@@ -1,0 +1,13 @@
+{
+  "format": "neskit/2",
+  "theme": "Ocean",
+  "columns": 2,
+  "blocks": [
+    {"kind":"title","label":"Sales plan"},
+    {"kind":"badge","label":"Quarterly forecast · Units"},
+    {"kind":"progress","label":"Target reached","value":"75"},
+    {"kind":"chart","label":"Projected units by region","value":"East:200, West:160, North:120, South:240","source":3},
+    {"kind":"date_input","label":"Review date","value":"2026-12-21"},
+    {"kind":"checkbox","label":"Ready for review","value":"Off"}
+  ]
+}

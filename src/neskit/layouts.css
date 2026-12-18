@@ -1,0 +1,30 @@
+.nicegui-content {padding:clamp(12px,3vw,44px);background:#f1f2f4;min-height:100vh}
+.ok-panel {background:transparent;box-shadow:none;padding:0;border:0;gap:18px}
+.ok-panel>.ok-muted:first-child {display:none}
+.layouts-heading {font-size:clamp(36px,5vw,68px);font-weight:550;letter-spacing:-.06em;line-height:1.04}
+.layout-search {width:min(360px,100%)}
+.layout-filter {width:min(210px,100%)}
+.layout-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:18px;width:100%}
+.layout-card {display:flex;flex-direction:column;gap:10px;background:white;padding:16px;border:1px solid #dfe1e6;border-radius:12px;min-width:0;max-width:510px}
+.layout-card:hover,.layout-card:focus-within {border-color:#1745df}
+.layout-name {font-size:24px;letter-spacing:-.035em;font-weight:600;line-height:1.2}
+.layout-cover {width:100%;border-radius:7px;padding:18px;gap:16px;background:#ededed;color:#24262b}
+.cover-ink {background:#232428;color:#f6f7fa}
+.cover-ocean {background:#e5f1f3;color:#146478}
+.cover-paper {background:#f2eee6;color:#674632;font-family:Georgia,serif}
+.cover-title {font-size:20px;letter-spacing:-.03em;font-weight:600}
+.cover-bars {height:66px;align-items:end;gap:4%;width:100%}
+.cover-bars span {flex:1;background:currentColor}
+.cover-table {display:flex;gap:12px;width:100%;height:66px}
+.cover-table>* {flex:1;min-width:0;font:500 13px/1.5 system-ui;overflow-wrap:anywhere}
+.cover-table>*:after {content:"";display:block;height:37px;margin-top:8px;opacity:.34;
+    background:repeating-linear-gradient(currentColor 0 5px,transparent 5px 15px)}
+.layout-actions {margin-top:auto;padding-top:12px;justify-content:space-between;gap:6px}
+.ok-panel .layout-actions a {color:#1745df!important;font-size:16px;font-weight:550;text-decoration:none}
+.ok-panel .layout-actions a:hover {text-decoration:underline}
+.ok-panel .layout-actions .q-btn {padding:6px 8px}
+@media(prefers-reduced-motion:no-preference) {
+    .cover-bars span {transition:scale 280ms ease;transform-origin:bottom}
+    .layout-card:is(:hover,:focus-within) .cover-bars span:nth-child(even) {scale:1 .72}
+    .layout-card:is(:hover,:focus-within) .cover-bars span:nth-child(odd) {scale:1 1.18}
+}

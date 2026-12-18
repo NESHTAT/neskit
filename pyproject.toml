@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "neskit"
+version = "0.1.0a43"
+description = "Neskit — local Python dashboards, interactive tools and AI applications"
+readme = "README.md"
+keywords = ["dashboard", "python", "interactive", "nicegui"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+dependencies = ["nicegui==4.2.0", "aiohttp>=3.12,<4", "starlette>=0.49,<2", "watchfiles>=1.1,<2", "pydantic>=2.12,<3", "markdown-it-py>=4,<5", "pygments>=2.19,<3"]
+
+[project.urls]
+Repository = "https://github.com/NESHTAT/neskit"
+Documentation = "https://neshtat.github.io/neskit/"
+Issues = "https://github.com/NESHTAT/neskit/issues"
+
+[project.scripts]
+neskit = "neskit.cli:main"
+
+[project.optional-dependencies]
+data = ["pandas>=2.2,<4", "polars>=1.20,<2"]
+xlsx = ["openpyxl>=3.1.5,<4", "defusedxml>=0.7.1,<1"]
+ai = ["httpx>=0.28,<1", "httpx-sse>=0.4,<1"]
+test = ["pytest>=9", "playwright>=1.55","httpx>=0.28,<1", "httpx-sse>=0.4,<1"]
+docs = ["mkdocs>=1.6,<2", "pymdown-extensions>=10,<15"]
+
+[dependency-groups]
+dev = ["ruff","mypy","pandas-stubs","types-openpyxl","types-defusedxml","types-Pygments"]
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/neskit"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src/neskit/**/*.py", "/src/neskit/py.typed", "/src/neskit/*.svg",
+    "/src/neskit/*.css", "/src/neskit/*.js",
+    "/examples/*.py", "/examples/deliveries.csv", "/tests/*.py",
+    "/benchmarks/*.py", "/benchmarks/requirements.txt",
+    "/research/*.md", "/research/survey.py", "/research/sources.txt", "/research/supplement.txt",
+    "/docs/**/*.md", "/docs/*.js", "/docs/*.css", "/docs/envelope.schema.json",
+    "/docs/assets/*.svg", "/docs/overrides/**/*.html", "/docs/screens/*.png",
+    "/docs/downloads/*.json", "/docs/downloads/*.csv",
+    "/README.md", "/SECURITY.md", "/CHANGELOG.md", "/CONTRIBUTING.md",
+    "/CODE_OF_CONDUCT.md", "/mkdocs.yml", "/site_hooks.py",
+]

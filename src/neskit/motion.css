@@ -1,0 +1,52 @@
+.nk-poster {position:relative;width:100%;min-height:210px;background:#e8e8e8;
+  color:#191a1d;container-type:inline-size;overflow:hidden;border-radius:var(--ok-radius)}
+.nk-poster canvas {position:absolute;inset:0;width:100%;height:100%}
+.nk-poster [role=heading] {position:relative;margin:6% 6% 36px;max-width:60%;
+  font-size:var(--nk-type,clamp(24px,7cqw,56px));line-height:1.04;font-weight:650;
+  letter-spacing:-.05em;overflow-wrap:anywhere;pointer-events:none;background:#e8e8e8}
+.nk-tally {display:grid;gap:6px;max-width:100%;overflow-wrap:anywhere;font-size:16px}
+.nk-tally strong {font-variant-numeric:tabular-nums;font-size:var(--nk-type,46px);
+  font-weight:600;line-height:1.1;letter-spacing:-.04em}
+.nk-tally [role=status] {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+/* Keep typing, live values and slider positions synchronous. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  ::view-transition-group(root) { animation-duration: 180ms; }
+  ::view-transition-old(root) { animation-duration: 130ms; }
+  ::view-transition-new(root) { animation-duration: 190ms; }
+  html:has(.shell) { scroll-behavior: smooth; }
+  :where(html,body,header,nav,footer,.ok-panel,.ok-card,.nk-preview,.builder-stage,
+    .project-line,.starter,.builder-line,.nk-entry,.ok-starter,details,summary,
+    a,button,input,select,textarea,.q-field__control,.q-tab,.ok-stat) {
+    transition: background-color 200ms ease, color 160ms ease, border-color 180ms ease,
+      box-shadow 180ms ease, border-radius 200ms ease;
+  }
+  :is(.ok-panel,article) :is(button,a,summary,.q-btn) {
+    transition: background-color 180ms ease,color 150ms ease,border-color 160ms ease,
+      box-shadow 160ms ease,scale 140ms ease;
+  }
+  :is(.ok-panel,article) button:not(:disabled):active { scale: .98; }
+  @keyframes nk-arrive { from {opacity:.35;translate:0 4px} to {opacity:1;translate:0 0} }
+  @keyframes nk-reveal { from {opacity:.4} to {opacity:1} }
+  :where(.nicegui-content>.ok-panel,main>article,.q-tab-panel,.project-line,
+    .ok-starter,.nk-entry,article details[open]>:not(summary)) {
+    animation: nk-arrive 210ms cubic-bezier(.2,.7,.25,1);
+  }
+  @keyframes nk-enter-fade { from {opacity:0} }
+  @keyframes nk-enter-rise { from {opacity:0;translate:0 12px} }
+  @keyframes nk-enter-zoom { from {opacity:0;scale:.96} }
+  .nk-block {
+    animation: var(--nk-enter,none) var(--nk-duration,0ms) cubic-bezier(.2,.7,.25,1);
+  }
+  :where(.builder-line,.ok-chart svg,.q-table tbody tr,.ok-stat) {
+    animation: nk-reveal 170ms ease-out;
+  }
+  :where(.ok-chart svg path) { transition: d 180ms ease-out,fill 180ms ease-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html {scroll-behavior:auto}
+  :is(.ok-panel,.ok-card,.ok-side,.q-dialog,.q-menu,article,header,nav) *,
+  ::view-transition-old(root),::view-transition-new(root) {
+    transition-duration:0s!important; animation-duration:0s!important;
+  }
+}

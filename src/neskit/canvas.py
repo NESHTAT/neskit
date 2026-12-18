@@ -1,0 +1,605 @@
+"""Canvas interactions. All mutations go through Builder's draft history."""
+
+from collections.abc import Callable
+from dataclasses import replace
+from uuid import uuid4
+
+from nicegui import events, ui
+
+from .block_style import EFFECTS, BlockStyle
+from .builder import LIMIT, TOOLS, Block, Draft
+from .i18n import t
+
+CSS = """
+.builder-preview {min-height:110px}
+.builder-tools .q-btn {cursor:grab}
+.builder-preview .nk-block {position:relative;min-height:26px;outline-offset:4px}
+.builder-grid:not(.wide-preview) .nk-block:hover {outline:1px dashed #8297ed}
+.builder-grid:not(.wide-preview) .nk-block.is-selected,
+.builder-preview .nk-block:focus-visible {outline:2px solid #4163ec}
+.builder-preview .nk-block.drop-before {box-shadow:0 -4px 0 #4163ec}
+.builder-preview .nk-block.drop-after {box-shadow:0 4px 0 #4163ec}
+.builder-preview.canvas-end {box-shadow:inset 0 -4px 0 #4163ec}
+.canvas-grab,.canvas-resize {position:absolute;z-index:2;display:none;background:#3458d9;border:1px solid white}
+.canvas-grab {left:-11px;top:-11px;width:17px;height:24px;cursor:grab;border-radius:4px;
+ background-image:radial-gradient(white 1px,transparent 1.2px);background-size:5px 5px}
+.canvas-resize {right:-10px;top:50%;margin-top:-10px;width:11px;height:20px;cursor:ew-resize;
+ border-radius:4px;touch-action:none}
+.nk-block[style*="margin-left"]:not([style*="margin-right"])>.canvas-resize {left:-10px;right:auto}
+.builder-grid:not(.wide-preview) .nk-block:is(:hover,.is-selected,:focus-visible)>:is(.canvas-grab,.canvas-resize){display:block}
+.builder-inspect {border-top:1px solid #ddd;padding-top:14px}
+.builder-inspect .q-field {min-width:0;width:100%}
+.builder-inspect .inspect-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%}
+.builder-inspect .q-btn {padding:6px 9px}
+.builder-inspect .q-field .q-btn {padding:0;min-width:26px;min-height:26px;font-size:12px}
+.builder-line.is-selected {background:#e8edff;box-shadow:inset 3px 0 #4163ec}
+.builder-line.nested-line {padding-left:14px;border-left:2px solid #d6def5}
+.canvas-empty {width:100%;text-align:center;padding:18px 8px;border:1px dashed #8297ed;color:var(--ok-muted)}
+.builder-preview .canvas-container.drop-inside {outline:2px solid #4163ec;background:#4163ec12}
+.builder-preview .canvas-container:has(.nk-block:hover)>.canvas-grab,
+.builder-preview .canvas-container:has(.nk-block:hover)>.canvas-resize {visibility:hidden}
+"""
+
+RESIZE = """e => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    e.preventDefault(); e.stopPropagation();
+    const handle=e.currentTarget, box=handle.parentElement;
+    const original=box.style.width, start=parseFloat(original), left=e.clientX;
+    const direction=box.style.marginRight==='auto' ? 2 : box.style.marginLeft==='auto' ? -1 : 1;
+    const scale=direction*start / box.getBoundingClientRect().width;
+    let width=start;
+    handle.setPointerCapture(e.pointerId);
+    handle.onpointermove = move => {
+        width=Math.max(25, Math.min(100, Math.round(start+(move.clientX-left)*scale)));
+        box.style.width=width+'%';
+    };
+    handle.onlostpointercapture = () => {
+        handle.onpointermove=handle.onpointerup=handle.onlostpointercapture=null;
+        box.style.width=original;
+    };
+    handle.onpointerup = () => {if (width !== start) emit(width)};
+}"""
+
+
+class Canvas:
+    def __init__(
+        self,
+        draft: Draft,
+        update: Callable[[Draft], None],
+        edit: Callable[[str, int | None, int | None, str], None],
+        undo: Callable[[], None],
+        redo: Callable[[], None],
+    ):
+        self.draft = draft
+        self.update = update
+        self.edit = edit
+        self.undo = undo
+        self.redo = redo
+        self.selected = ""
+        self.copied_style: BlockStyle | None = None
+        self.frames: dict[str, ui.column] = {}
+        ui.add_css(CSS)
+
+    def reset(self, draft: Draft) -> bool:
+        # Styles do not change the controls, their subscriptions or imported rows.
+        old = self.draft
+        self.draft = draft
+        if (
+            self.frames
+            and old.columns == draft.columns
+            and old.theme == draft.theme
+            and len(old.blocks) == len(draft.blocks)
+            and all(
+                replace(a, style=b.style) == b
+                for a, b in zip(old.blocks, draft.blocks, strict=True)
+            )
+        ):
+            for block in draft.blocks:
+                block.style.decorate(self.frames[block.uid])
+            return True
+        self.frames.clear()
+        if self.index() is None:
+            self.selected = ""
+        return False
+
+    def index(self) -> int | None:
+        return next(
+            (i for i, b in enumerate(self.draft.blocks) if b.uid == self.selected), None
+        )
+
+    def attach(
+        self,
+        layout: ui.element,
+        preview: ui.column,
+        outline: ui.column,
+        inspector: ui.column,
+    ) -> None:
+        self.inspector = inspector
+        self.outline = outline
+        self.preview = preview
+        preview.props('tabindex="0" aria-label="Design canvas"')
+        preview.on(
+            "dragover",
+            js_handler="""e=>{
+          if (!e.dataTransfer.types.includes('application/x-neskit-canvas')) return;
+          e.preventDefault();
+          const box=e.target.closest('.nk-block');
+          e.currentTarget.classList.toggle('canvas-end', !box);
+          e.currentTarget.querySelectorAll('.drop-before,.drop-after,.drop-inside').forEach(el=>el.classList.remove('drop-before','drop-after','drop-inside'));
+          if (box) {
+            const r=box.getBoundingClientRect();
+            const inside=box.classList.contains('canvas-container') && e.clientY>r.top+12 && e.clientY<r.bottom-12;
+            box.classList.add(inside?'drop-inside':e.clientY>r.top+r.height/2?'drop-after':'drop-before');
+          }
+        }""",
+        )
+        preview.on(
+            "dragleave",
+            js_handler="""e=>{
+            if (!e.currentTarget.contains(e.relatedTarget)){
+              e.currentTarget.classList.remove('canvas-end');
+              e.currentTarget.querySelectorAll('.drop-before,.drop-after,.drop-inside').forEach(el=>el.classList.remove('drop-before','drop-after','drop-inside'));
+            }
+        }""",
+        )
+        preview.on(
+            "drop",
+            self.drop,
+            js_handler="""e=>{
+           const data=e.dataTransfer.getData('application/x-neskit-canvas');
+           if(!data) return;
+           e.preventDefault();
+           e.currentTarget.classList.remove('canvas-end');
+           const box=e.target.closest('.nk-block');
+           const after=box?.classList.contains('drop-after') || false;
+           const inside=box?.classList.contains('drop-inside') || false;
+           e.currentTarget.querySelectorAll('.drop-before,.drop-after,.drop-inside').forEach(el=>el.classList.remove('drop-before','drop-after','drop-inside'));
+           emit([data,box?.dataset.uid || '',after,inside]);
+        }""",
+        )
+        layout.on(
+            "keydown",
+            self.shortcut,
+            js_handler="""e=>{
+            if(e.repeat || e.altKey || e.target.closest('.wide-preview') ||
+               !e.target.matches('.builder-preview,.nk-block'))return;
+            const key=e.key.toLowerCase(), mod=e.metaKey||e.ctrlKey;
+            const action=mod ? (key==='z' ? (e.shiftKey?'redo':'undo') : key==='d'?'duplicate':'') :
+              ({delete:'remove',backspace:'remove',escape:'clear',enter:'edit'})[key];
+            if(action){e.preventDefault();emit(action)}
+        }""",
+        )
+
+    def shortcut(self, event: events.GenericEventArguments) -> None:
+        action = event.args
+        i = self.index()
+        if action == "undo":
+            self.undo()
+        elif action == "redo":
+            self.redo()
+        elif action == "clear":
+            self.select("")
+        elif i is not None:
+            if action == "duplicate":
+                self.duplicate(i)
+            elif action == "remove":
+                self.remove(i)
+            elif action == "edit":
+                self.edit(self.draft.blocks[i].kind, i, None, "")
+        else:
+            return
+        self.preview.run_method("focus")
+
+    def insert(self, block: Block, at: int) -> None:
+        blocks = self.draft.blocks
+        if len(blocks) >= LIMIT:
+            ui.notify(f"Use up to {LIMIT} components", type="warning")
+            return
+        appended = replace(self.draft, blocks=(*blocks, block))
+        self.selected = block.uid
+        self.update(appended.reorder(len(blocks), at))
+
+    def duplicate(self, i: int) -> None:
+        children = self.draft.children(self.draft.blocks[i].uid)
+        if children:
+            count = len(self.draft.blocks)
+            if count + 1 + len(children) > LIMIT:
+                ui.notify(t("Too many blocks", "Слишком много блоков"), type="warning")
+                return
+            copies = self.draft.copies([i, *children], count)
+            self.selected = copies[0].uid
+            self.update(
+                replace(self.draft, blocks=(*self.draft.blocks, *copies)).reorder(
+                    count, i + 1
+                )
+            )
+            return
+        self.insert(replace(self.draft.blocks[i], uid=uuid4().hex), i + 1)
+
+    def remove(self, i: int) -> None:
+        dependent = next(
+            (
+                b
+                for b in self.draft.blocks
+                if (b.binding or b.kind == "action")
+                and b.source == i + 1
+                or b.condition_uid == self.draft.blocks[i].uid
+            ),
+            None,
+        )
+        if dependent:
+            ui.notify(
+                t(
+                    f"Rebind or remove “{dependent.label}” before deleting this block.",
+                    f"Сначала измените связь или удалите блок «{dependent.label}».",
+                ),
+                type="warning",
+            )
+            return
+        self.update(self.draft.reorder(i, None))
+
+    def drop(self, event: events.GenericEventArguments) -> None:
+        args = event.args
+        if (
+            not isinstance(args, list)
+            or len(args) != 4
+            or not all(isinstance(s, str) for s in args[:2])
+            or type(args[2]) is not bool
+            or type(args[3]) is not bool
+        ):
+            return
+        data, target, after, inside = args
+        ids = [b.uid for b in self.draft.blocks]
+        if target and target not in ids:
+            return
+        at = ids.index(target) + int(after) if target else len(ids)
+        mode, _, value = data.partition(":")
+        parent = ""
+        if target:
+            dest = self.draft.blocks[ids.index(target)]
+            parent = dest.container_uid
+            if inside and dest.kind == "container":
+                parent = dest.uid
+                at = len(ids)
+        if parent and (
+            value == "container"
+            if mode == "tool"
+            else value in ids
+            and self.draft.blocks[ids.index(value)].kind == "container"
+        ):
+            ui.notify(
+                t(
+                    "Containers stay on the page.",
+                    "Контейнеры размещаются только на странице.",
+                ),
+                type="warning",
+            )
+            return
+        if mode == "tool" and value in TOOLS:
+            if value == "action":
+                self.edit(value, None, at, parent)
+                return
+            _, label, setting, _ = TOOLS[value]
+            self.insert(Block(value, t(label), setting, container_uid=parent), at)
+        elif mode == "move" and value in ids:
+            start = ids.index(value)
+            destination = at - (start < at)
+            if (
+                destination == start
+                and self.draft.blocks[start].container_uid == parent
+            ):
+                self.select(value)
+            else:
+                try:
+                    moved = self.draft.place(start, parent).reorder(start, destination)
+                except ValueError as exc:
+                    ui.notify(t(str(exc)), type="warning")
+                    return
+                self.selected = value
+                self.update(moved)
+
+    def decorate(self, i: int, frame: ui.column) -> None:
+        block = self.draft.blocks[i]
+        uid = block.uid
+        self.frames[uid] = frame
+        frame.props(f'tabindex="0" data-uid="{uid}"')
+        frame.on(
+            "focus",
+            lambda: self.select(uid) if self.selected != uid else None,
+            js_handler="e=>{if(!e.target.closest('.wide-preview'))emit()}",
+        )
+        ui.element("div").classes("canvas-grab").props(
+            'draggable="true" title="Drag block"'
+        ).on(
+            "dragstart",
+            js_handler=f"""e=>{{
+            e.dataTransfer.effectAllowed='move';
+            e.dataTransfer.setData('application/x-neskit-canvas','move:{uid}');
+            e.dataTransfer.setData('application/x-neskit-block','{i}');
+        }}""",
+        )
+
+        def resize(event: events.GenericEventArguments) -> None:
+            if (
+                type(event.args) is int
+                and 25 <= event.args <= 100
+                and self.frames.get(uid) is frame
+            ):
+                self.selected = uid
+                self.apply(i, replace(self.draft.blocks[i].style, width=event.args))
+
+        ui.element("div").classes("canvas-resize").props('title="Resize width"').on(
+            "pointerdown", resize, js_handler=RESIZE
+        )
+        with ui.context_menu():
+            ui.menu_item(t("Properties"), lambda: self.select(uid))
+            ui.menu_item(t("Edit block"), lambda: self.edit(block.kind, i, None, ""))
+            ui.menu_item(t("Duplicate"), lambda: self.duplicate(i))
+            ui.menu_item(t("Delete block", "Удалить блок"), lambda: self.remove(i))
+
+    def apply(self, i: int, style: BlockStyle) -> None:
+        blocks = list(self.draft.blocks)
+        blocks[i] = replace(blocks[i], style=style)
+        self.update(replace(self.draft, blocks=tuple(blocks)))
+
+    def select(self, uid: str) -> None:
+        if uid and uid not in self.frames:
+            return
+        previous = self.index()
+        if previous is not None and self.selected in self.frames:
+            self.draft.blocks[previous].style.decorate(self.frames[self.selected])
+        self.selected = uid
+        for key, frame in self.frames.items():
+            frame.classes(
+                remove="is-selected", add="is-selected" if key == uid else None
+            )
+        i = self.index()
+        for row in self.outline:
+            row.classes(
+                remove="is-selected",
+                add="is-selected" if row.props.get("data-block") == uid else None,
+            )
+        self.inspector.clear()
+        with self.inspector:
+            ui.label(t("Properties")).classes("builder-caption")
+            if i is None:
+                ui.label(
+                    t(
+                        "Select a block on the canvas or drag a component onto it.",
+                        "Выберите блок на холсте или перетащите на него компонент.",
+                    )
+                ).classes("ok-muted text-sm")
+                return
+            block = self.draft.blocks[i]
+            style = block.style
+            ui.label(block.label).classes("text-sm").style(
+                "overflow-wrap:anywhere;max-width:100%"
+            )
+            if block.container_uid:
+                parent = next(
+                    b for b in self.draft.blocks if b.uid == block.container_uid
+                )
+                ui.label(t("Container", "Контейнер") + ": " + parent.label).classes(
+                    "ok-muted text-sm"
+                ).style("overflow-wrap:anywhere;max-width:100%")
+                ui.button(
+                    t("Move to page", "Вынести на страницу"),
+                    on_click=lambda: self.update(self.draft.place(i, "")),
+                ).props("outline no-caps")
+            elif block.kind == "container":
+                ui.label(
+                    t("Inner columns", "Колонки внутри") + f": {block.value}"
+                ).classes("ok-muted text-sm")
+                ui.button(
+                    t("Edit container", "Настроить контейнер"),
+                    on_click=lambda: self.edit(block.kind, i, None, ""),
+                ).props("outline no-caps")
+            with ui.element("div").classes("inspect-grid"):
+                width = ui.input(
+                    t("Width (%)", "Ширина (%)"), value=str(style.width)
+                ).props("outlined dense inputmode=numeric maxlength=3")
+                padding = ui.input(
+                    t("Padding (px)", "Отступ (px)"), value=str(style.padding)
+                ).props("outlined dense inputmode=numeric maxlength=2")
+                ink = ui.color_input(
+                    t("Text color", "Цвет текста"),
+                    value=style.color,
+                    placeholder="#202227",
+                    preview=True,
+                ).props("outlined dense maxlength=7")
+                fill = ui.color_input(
+                    t("Background", "Фон"),
+                    value=style.background,
+                    placeholder="#FFFFFF",
+                    preview=True,
+                ).props("outlined dense maxlength=7")
+                ink.button.props(
+                    f'aria-label="{t("Pick text color", "Выбрать цвет текста")}"'
+                )
+                fill.button.props(
+                    f'aria-label="{t("Pick background", "Выбрать цвет фона")}"'
+                )
+                border = ui.color_input(
+                    t("Border", "Рамка"),
+                    value=style.border,
+                    placeholder="#CCCCCC",
+                    preview=True,
+                ).props("outlined dense maxlength=7")
+                border.button.props(
+                    f'aria-label="{t("Pick border color", "Выбрать цвет рамки")}"'
+                )
+                radius = ui.input(
+                    t("Radius (px)", "Радиус (px)"),
+                    value=str(style.radius) if style.radius >= 0 else "",
+                    placeholder=t("Theme default", "По теме"),
+                ).props("outlined dense inputmode=numeric maxlength=2")
+                directions = {
+                    "left": t("Left", "Слева"),
+                    "center": t("Center", "По центру"),
+                    "right": t("Right", "Справа"),
+                }
+                position = ui.select(
+                    directions,
+                    label=t("Block position", "Положение блока"),
+                    value=style.position,
+                ).props("outlined dense")
+                align = ui.select(
+                    directions,
+                    label=t("Text alignment", "Выравнивание текста"),
+                    value=style.align,
+                ).props("outlined dense")
+                size = ui.input(
+                    t("Text size (px)", "Размер текста (px)"),
+                    value=str(style.size) if style.size else "",
+                    placeholder=t("Theme default", "По теме"),
+                ).props("outlined dense inputmode=numeric maxlength=2")
+                weight = ui.select(
+                    {
+                        0: t("Theme default", "По теме"),
+                        300: t("Light", "Тонкий"),
+                        400: t("Regular", "Обычный"),
+                        500: t("Medium", "Средний"),
+                        600: t("Semibold", "Полужирный"),
+                        700: t("Bold", "Жирный"),
+                    },
+                    label=t("Font weight", "Насыщенность"),
+                    value=style.weight,
+                ).props("outlined dense")
+            with ui.element("div").classes("inspect-grid"):
+                effect = ui.select(
+                    {k: t(v) for k, v in EFFECTS.items()},
+                    label=t("Entrance", "Анимация"),
+                    value=style.motion,
+                ).props("outlined dense")
+                duration = ui.input(
+                    t("Time (ms)", "Время (мс)"), value=str(style.duration)
+                ).props("outlined dense inputmode=numeric maxlength=4")
+                duration.bind_enabled_from(
+                    effect, "value", lambda value: value != "none"
+                )
+            error = ui.label().classes("text-negative text-sm").props('role="alert"')
+
+            status = ui.label().classes("ok-muted text-sm").props('role="status"')
+
+            def preview_style(*, commit: bool = False, copy: bool = False) -> None:
+                if (
+                    error.is_deleted
+                    or self.index() != i
+                    or self.draft.blocks[i] != block
+                ):
+                    return
+                try:
+                    values = [
+                        width.value,
+                        padding.value,
+                        size.value or "0",
+                        radius.value or "0",
+                    ]
+                    if not all(v.isdecimal() for v in values):
+                        raise ValueError("Use whole numbers for sizes")
+                    timing = duration.value if effect.value != "none" else "320"
+                    if not timing.isdecimal():
+                        raise ValueError("Use a duration of 100–1500 ms")
+                    setting = BlockStyle(
+                        int(values[0]),
+                        int(values[1]),
+                        int(values[2]),
+                        ink.value.strip(),
+                        fill.value.strip(),
+                        effect.value,
+                        int(timing),
+                        position=position.value,
+                        align=align.value,
+                        weight=weight.value,
+                        radius=int(values[3]) if radius.value else -1,
+                        border=border.value.strip(),
+                    )
+                except ValueError as exc:
+                    error.set_text(t(str(exc)) if commit or copy else "")
+                    status.set_text(
+                        t("Check the style values.", "Проверьте параметры стиля.")
+                    )
+                    return
+                error.set_text("")
+                if copy:
+                    self.copied_style = setting
+                    paste.enable()
+                    ui.notify(t("Style copied", "Стиль скопирован"))
+                elif commit:
+                    self.apply(i, setting)
+                else:
+                    setting.decorate(self.frames[uid])
+                    status.set_text(
+                        t(
+                            "Preview only · apply to save",
+                            "Предпросмотр · примените для сохранения",
+                        )
+                        if setting != style
+                        else ""
+                    )
+
+            for control in (
+                width,
+                padding,
+                size,
+                ink,
+                fill,
+                border,
+                radius,
+                position,
+                align,
+                weight,
+                effect,
+                duration,
+            ):
+                control.on_value_change(preview_style)
+
+            with ui.row().classes("gap-1"):
+                ui.button(
+                    t("Apply style", "Применить стиль"),
+                    on_click=lambda: preview_style(commit=True),
+                ).props("no-caps")
+                ui.button(
+                    t("Discard", "Отменить правки"), on_click=lambda: self.select(uid)
+                ).props("flat no-caps")
+                if style.motion != "none":
+                    ui.button(t("Replay", "Повторить")).props("flat no-caps").on(
+                        "click",
+                        js_handler="""() => {
+                        const block = document.querySelector('.builder-stage .nk-block.is-selected');
+                        if (!block) return;
+                        block.style.animationName = 'none';
+                        void block.offsetWidth;
+                        block.style.removeProperty('animation-name');
+                    }""",
+                    )
+                ui.button(
+                    t("Reset style", "Сбросить стиль"),
+                    on_click=lambda: self.apply(i, BlockStyle()),
+                ).props("flat no-caps")
+            with ui.row().classes("gap-1"):
+
+                def paste_style() -> None:
+                    if self.copied_style and not error.is_deleted and self.index() == i:
+                        if self.copied_style == style:
+                            self.select(uid)
+                        else:
+                            self.apply(i, self.copied_style)
+
+                ui.button(
+                    t("Copy style", "Копировать стиль"),
+                    on_click=lambda: preview_style(copy=True),
+                ).props("flat no-caps")
+                paste = ui.button(
+                    t("Paste style", "Вставить стиль"), on_click=paste_style
+                ).props("flat no-caps")
+                paste.set_enabled(self.copied_style is not None)
+            with ui.row().classes("gap-1"):
+                if block.kind != "container":
+                    ui.button(
+                        t("Edit block"),
+                        on_click=lambda: self.edit(block.kind, i, None, ""),
+                    ).props("outline no-caps")
+                ui.button(t("Duplicate"), on_click=lambda: self.duplicate(i)).props(
+                    "flat no-caps"
+                )

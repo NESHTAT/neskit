@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="{{ 'ru' if page.url.startswith('ru/') else 'en' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page.title | e }} · {{ config.site_name | e }}</title>
+  <meta name="description" content="{{ config.site_description | e }}">
+  <link rel="icon" type="image/svg+xml" sizes="any" href="{{ 'assets/favicon.svg' | url }}?v=4">
+  <link rel="stylesheet" href="{{ 'site.css' | url }}?v=motion4">
+  <link rel="stylesheet" href="{{ 'motion.css' | url }}">
+  <script>try { if (localStorage.getItem('neskit.theme') !== 'dark') document.documentElement.dataset.light = ''; } catch {}</script>
+  <script src="{{ 'site.js' | url }}?v=motion4" defer></script>
+  {% if not page.url %}
+  <link rel="stylesheet" href="showcase.css?v=2">
+  <script src="showcase.js?v=2" defer></script>
+  {% endif %}
+  {% if page.url.endswith('roadmap/') %}
+  <script src="{{ 'roadmap.js' | url }}" defer></script>
+  {% endif %}
+  {% if page.url.startswith('reference/') %}
+  <script src="{{ 'playground.js' | url }}" defer></script>
+  {% endif %}
+</head>
+<body id="top">
+  <a class="skip" href="#content">Skip to content</a>
+  {% if not page.url %}
+  <section class="cover" aria-label="Neskit">
+    <div class="poster">
+      <canvas id="pixels" aria-hidden="true"></canvas>
+      <div class="mast">
+        <a class="wordmark" href="#top">Neskit</a>
+        <a href="#reference">API</a>
+        <a href="gallery/">Gallery</a>
+        <a href="quickstart/">Get started</a>
+      </div>
+      <p class="headline"><span>Build apps.</span> <span>Just Python.</span></p>
+      <a class="explore" href="#reference">Explore the API</a>
+      <p class="caption">Neskit is a Python toolkit for interactive dashboards, data apps and AI tools.</p>
+    </div>
+  </section>
+  <script src="pixels.js?v=motion2" defer></script>
+  {% include "partials/showcase.html" %}
+  {% endif %}
+  <header id="reference">
+    <button id="menu" aria-label="Navigation" aria-expanded="false" aria-controls="tree">☰</button>
+    <a class="brand" href="{{ nav.homepage.url | url }}">neskit<span>/ docs</span><small>v{{ config.extra.sdk_version }}</small></a>
+    <div class="lookup">
+      <label>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input aria-label="Search" placeholder="Search docs" autocomplete="off" aria-controls="matches">
+        <kbd>⌘ K</kbd>
+      </label>
+      <div id="matches" hidden></div>
+    </div>
+    {% if page.url == 'ru/roadmap/' %}
+    <a class="locale" href="{{ 'roadmap/' | url }}" lang="en">EN</a>
+    {% else %}
+    <a class="locale" href="{{ ('ru/roadmap/' if page.url == 'roadmap/' else 'ru/') | url }}" lang="ru">RU</a>
+    {% endif %}
+    <button id="theme" aria-label="Toggle color theme">
+      <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>
+    </button>
+  </header>
+  <div class="shell">
+    <nav id="tree" aria-label="Documentation">
+      <div class="root"><span>~/</span>neskit</div>
+      {% for section in nav.items %}
+        <details open>
+          <summary>{{ section.title }}</summary>
+          {% for entry in section.children %}
+          <a href="{{ entry.url | url }}{% if not entry.url %}#reference{% endif %}" {% if entry.active %}aria-current="page"{% endif %}>{{ entry.title }}</a>
+          {% endfor %}
+        </details>
+      {% endfor %}
+    </nav>
+    <main id="content">
+      <div class="path">
+        <a href="{{ nav.homepage.url | url }}">neskit</a> / <span>{{ page.file.src_uri | e }}</span>
+        <small>Local preview</small>
+      </div>
+      {% if page.toc | length and page.url and not page.url.startswith('reference/') %}
+        <details class="contents"><summary>On this page</summary>
+        {% for heading in page.toc %}
+          {% for item in heading.children %}<a href="{{ item.url }}">{{ item.title }}</a>{% endfor %}
+        {% endfor %}</details>
+      {% endif %}
+      <article>{{ page.content }}</article>
+      <footer>Neskit × НЕШТАТ <a href="#top">Back to top</a></footer>
+    </main>
+  </div>
+</body>
+</html>

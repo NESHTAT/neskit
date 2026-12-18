@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "seq", "type", "payload"],
+  "properties": {
+    "v": {"const": 1},
+    "id": {"type": "string", "format": "uuid"},
+    "seq": {"type": "integer", "minimum": 1},
+    "type": {"enum": ["session.init", "session.ready", "component.mount", "component.update", "component.remove", "user.event", "state.update", "stream.start", "stream.delta", "stream.end", "task.progress", "task.cancel", "error", "heartbeat"]},
+    "payload": {"type": "object"}
+  }
+}

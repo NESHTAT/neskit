@@ -1,0 +1,45 @@
+site_name: Neskit × НЕШТАТ
+site_description: Build event-driven Python tools on your own machine.
+site_url: https://neshtat.github.io/neskit/
+theme:
+  name: null
+  custom_dir: docs/overrides
+  search_index_only: true
+exclude_docs: |
+  overrides/
+not_in_nav: |
+  reference/
+plugins:
+  - search:
+      lang: [en, ru]
+markdown_extensions:
+  - attr_list
+  - md_in_html
+  - pymdownx.highlight
+  - pymdownx.superfences
+hooks: [site_hooks.py]
+nav:
+  - Handbook:
+      - API reference: index.md
+      - Installation and CLI: quickstart.md
+      - Workspace: workspace.md
+      - App builder: builder.md
+      - Starter gallery: gallery.md
+      - Examples: examples.md
+  - Develop:
+      - State, events and data: develop.md
+      - CRM and SQLite: storage.md
+      - Finance dashboard: finance.md
+      - Theme studio: studio.md
+      - AI applications: ai.md
+      - Python API: API_SPEC.md
+      - Protocol: PROTOCOL.md
+  - Runtime:
+      - Local deployment: local.md
+  - Contribute:
+      - Architecture: ARCHITECTURE.md
+      - Testing: contribute.md
+      - Roadmap to 1.0: roadmap.md
+  - Language:
+      - Русский: ru.md
+      - Карта развития: ru/roadmap.md

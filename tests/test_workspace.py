@@ -1,0 +1,157 @@
+import asyncio
+import json
+import os
+import socket
+import sqlite3
+from contextlib import closing
+
+import pytest
+from playwright.async_api import async_playwright, expect
+
+from neskit.layouts import order_insights
+from neskit.workspace import Workspace
+
+
+def test_catalog(tmp_path):
+    manager = Workspace(tmp_path)
+    for bad in ["..", "../outside", "top/folder", "bad name", "x" * 49]:
+        with pytest.raises(ValueError):
+            manager.create(bad, "counter")
+    manager.create("budget", "finance")
+    project = manager.projects["budget"]
+    project.configure(8101)
+    with pytest.raises(ValueError):
+        manager.create("budget", "table")
+    with pytest.raises(ValueError):
+        project.configure(65536)
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other/app.py").write_text("raise RuntimeError")
+    (tmp_path / "other/.neskit.json").write_text(
+        json.dumps({"template": "missing", "port": 0})
+    )
+    restored = Workspace(tmp_path)
+    assert list(restored.projects) == ["budget"]
+    assert restored.projects["budget"].port == 8101
+    assert restored.projects["budget"].template == "finance"
+
+
+def test_busy_port_and_shutdown(tmp_path, monkeypatch):
+    monkeypatch.setenv("NICEGUI_PORT", "8096")
+    monkeypatch.setenv("NICEGUI_HOST", "localhost")
+    monkeypatch.setenv("NICEGUI_PROTOCOL", "https")
+    # NiceGUI skips normal server startup inside a pytest process.
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+
+    async def run():
+        manager = Workspace(tmp_path)
+        manager.create("test", "counter")
+        project = manager.projects["test"]
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            project.configure(sock.getsockname()[1])
+            manager.start("test")
+            await project.task
+            assert project.state == "Failed" and not project.address and project.logs
+        project.configure(0)
+        manager.start("test")
+        try:
+            async with asyncio.timeout(15):
+                while project.state == "Starting":
+                    await asyncio.sleep(0.05)
+            assert project.state == "Running", project.logs
+            assert not any("Ignoring NICEGUI_" in line for line in project.logs)
+            process = project.process
+            manager.start("test")
+            assert project.process is process
+        finally:
+            await manager.shutdown()
+        assert process.returncode is not None
+        assert not project.active and not project.address and project.state == "Stopped"
+
+    asyncio.run(run())
+
+
+def test_order_recovery_after_lock_and_process_exit(tmp_path, monkeypatch):
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    manager = Workspace(tmp_path)
+    manager.create_draft("recovery", order_insights())
+    project = manager.projects["recovery"]
+    database = project.directory / "app.sqlite3"
+
+    async def start():
+        manager.start("recovery")
+        async with asyncio.timeout(20):
+            while project.state == "Starting":
+                await asyncio.sleep(0.05)
+        assert project.state == "Running", list(project.logs)
+
+    async def run():
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(
+                headless=True,
+                channel=os.getenv("BROWSER_CHANNEL", "chrome"),
+                args=["--disable-gpu"],
+            )
+            try:
+                await start()
+                page = await browser.new_page()
+                page.set_default_timeout(10000)
+                await page.goto(project.address)
+                await expect(page.get_by_text("0 records", exact=True)).to_be_visible()
+                await page.get_by_role("button", name="Add record").click()
+                fields = {
+                    "Customer": "Demo Finch",
+                    "Region": "West",
+                    "Units": "4",
+                    "Amount": "42.50",
+                }
+                for label, value in fields.items():
+                    await page.get_by_label(label, exact=True).fill(value)
+                save = page.get_by_role("button", name="Save record")
+                with closing(sqlite3.connect(database)) as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    await save.click()
+                    await expect(
+                        page.get_by_text("Write failed.", exact=False)
+                    ).to_be_visible(timeout=10000)
+                    for label, value in fields.items():
+                        await expect(
+                            page.get_by_label(label, exact=True)
+                        ).to_have_value(value)
+                    assert db.execute(
+                        "SELECT COUNT(*) FROM neskit_records"
+                    ).fetchone() == (0,)
+                    db.rollback()
+                await save.click()
+                await expect(
+                    page.get_by_role("cell", name="Demo Finch")
+                ).to_be_visible()
+
+                # Only kill the child created for this temporary project.
+                child = project.process
+                assert child is not None
+                child.kill()
+                await asyncio.wait_for(project.task, timeout=10)
+                assert project.state == "Failed" and not project.address
+                await page.close()
+                await start()
+                restored = await browser.new_page()
+                await restored.goto(project.address + "insights")
+                await expect(
+                    restored.get_by_text("Total: 42.50", exact=False)
+                ).to_be_visible()
+                await expect(
+                    restored.get_by_text(
+                        "Sum of Units by Region · Total: 4", exact=True
+                    )
+                ).to_be_visible()
+                with closing(sqlite3.connect(database)) as db:
+                    assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+                    assert db.execute(
+                        "SELECT COUNT(*) FROM neskit_records"
+                    ).fetchone() == (1,)
+            finally:
+                await manager.shutdown()
+                await browser.close()
+
+    asyncio.run(run())

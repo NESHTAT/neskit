@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" role="img" aria-label="НЕШТАТ">
+  <style>
+    path { fill: #1745df }
+    @media (prefers-color-scheme: dark) { path { fill: #91b4ff } }
+  </style>
+  <path d="M4 23V8l2-1.2V23zm4 0V5.6l2-1.2V23z"/>
+  <path d="M2 22h10V3.3q0-1.8 1.6-.9L28 10v4L15 7v5l13 6v3.6l-13-5.8V22l15 3v2l-16-2H2zM2 27h12l16 2v1H2z"/>
+</svg>

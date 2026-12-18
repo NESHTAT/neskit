@@ -1,0 +1,109 @@
+<div class="showcase">
+  <section id="python" class="chapter">
+    <div class="kicker">01 / Python SDK</div>
+    <h2>Write less. Build more.</h2>
+    <p>Move the slider. The progress bar follows the same Python state.</p>
+    <div class="compare">
+      <div class="source-panel">
+        <div class="panel-top">app.py <a href="downloads/reference/slider/app.py" download>Download Python</a></div>
+        <pre><code><b>import</b> neskit <b>as</b> nk
+
+app = nk.App(<i>"Example · slider"</i>)
+
+<b>@app.page</b>(<i>"/"</i>)
+<b>def</b> home():
+<span class="binding">    level = nk.slider(<i>"Volume"</i>, 0, 100, value=65)</span>
+<span class="binding">    nk.progress(<i>"Level"</i>, level)</span>
+
+app.run()</code></pre>
+        <div class="state-line">level.get() <span id="live-level">65</span></div>
+      </div>
+      <div class="result-panel">
+        <div class="panel-top">Interactive preview <button type="button" id="reset-volume">Reset</button></div>
+        <div class="meter">
+          <label for="volume">Volume <output for="volume">65%</output></label>
+          <input type="range" min="0" max="100" value="65" id="volume">
+          <div class="segments" aria-hidden="true"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section id="visual" class="chapter">
+    <div class="kicker">02 / Visual Builder</div>
+    <h2>Design on the canvas.</h2>
+    <p>Add a block, drag it into place and select it to change its style. Download the app to run it with Neskit.</p>
+    <div class="build-tools" role="group" aria-label="Add a block">
+      <button type="button" draggable="true" data-add="chart">+ Chart</button>
+      <button type="button" draggable="true" data-add="counter">+ KPI</button>
+      <button type="button" draggable="true" data-add="table">+ Table</button>
+      <button type="button" id="reset-plan">Reset layout</button>
+    </div>
+    <div class="demo-frame">
+      <div class="demo-board">
+        <div class="demo-paper">
+          <div class="plan-title"><strong>Sales plan</strong><span>Units</span></div>
+          <div class="demo-cells">
+            <div data-uid="target"><label for="target"><output for="target">75%</output>
+              <input id="target" aria-label="Target" type="range" min="0" max="100" value="75">
+            </label></div>
+          </div>
+        </div>
+      </div>
+      <div class="properties">
+        <fieldset id="columns"><legend>Columns<span> on desktop</span></legend>
+          <button type="button" aria-pressed="false">1</button>
+          <button type="button" aria-pressed="true">2</button>
+        </fieldset>
+        <fieldset id="preset"><legend>Theme</legend>
+          <button type="button" aria-pressed="true">Monochrome</button>
+          <button type="button" aria-pressed="false">Ocean</button>
+        </fieldset>
+        <div class="block-settings">
+          <div class="kicker" id="selection" aria-live="polite"></div>
+          <label for="block-width">Width <output for="block-width"></output></label>
+          <input type="range" id="block-width" min="60" max="100" step="5" value="100">
+          <label for="block-color">Background <input type="color" id="block-color" value="#ffffff"></label>
+          <div class="order-tools">
+            <button type="button" id="earlier">Earlier</button>
+            <button type="button" id="later">Later</button>
+            <button type="button" id="remove-block">Remove</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="build-files">
+      <button type="button" aria-expanded="false" aria-controls="plan-code" id="view-plan">Show Python</button>
+      <a id="plan-file" download="app.py">Download app.py</a>
+      <a id="design-file" download="sales-plan.json">Download draft</a>
+      <a href="builder/">Builder guide</a>
+    </div>
+    <div id="plan-code" hidden>
+      <pre tabindex="0"><code></code></pre>
+      <p>With Neskit installed, run <code>neskit run app.py --open</code>.</p>
+    </div>
+  </section>
+  <section id="examples" class="chapter">
+    <div class="kicker">03 / Applications</div>
+    <h2>What you can build</h2>
+    <div class="ok-preview">
+      <div class="ok-switch" hidden>
+        <button type="button" aria-pressed="true">Dashboard</button>
+        <button type="button" aria-pressed="false">Workspace</button>
+        <button type="button" aria-pressed="false">AI chat</button>
+        <button type="button" aria-pressed="false">Studio</button>
+      </div>
+      <img loading="lazy" src="screens/dashboard.png" alt="Sales dashboard filtered to the West region">
+      <img loading="lazy" src="screens/workspace.png" alt="Shared workspace with searchable deliveries" hidden>
+      <img loading="lazy" src="screens/playground.png" alt="Model playground with a Python code example" hidden>
+      <img loading="lazy" src="screens/studio.png" alt="Theme studio with a live project preview" hidden>
+    </div>
+    <div class="app-files">
+      Download Python:
+      <a href="downloads/dashboard.py" download>Sales dashboard</a>
+      <a href="downloads/table.py" download>Delivery queue</a>
+      <a href="downloads/finance.py" download>Finance</a>
+      <a href="downloads/crm.py" download>Contacts</a>
+    </div>
+    <div class="next-links"><a href="gallery/">See all templates</a><a href="#reference">API reference</a></div>
+  </section>
+</div>

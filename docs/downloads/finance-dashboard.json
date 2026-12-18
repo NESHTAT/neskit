@@ -1,0 +1,44 @@
+{
+  "format": "neskit/4",
+  "columns": 1,
+  "theme": "Ocean",
+  "blocks": [
+    {
+      "kind": "title",
+      "label": "Cash flow",
+      "value": "",
+      "source": null,
+      "binding": null,
+      "uid": "heading",
+      "report": null
+    },
+    {
+      "kind": "chart",
+      "label": "Cash flow by category",
+      "value": "",
+      "source": "ledger",
+      "binding": {
+        "group": "Category",
+        "value": "USD",
+        "top": false
+      },
+      "uid": "bars",
+      "report": null
+    },
+    {
+      "kind": "table",
+      "label": "Transactions",
+      "value": "Date, Category, Flow, USD, Note",
+      "source": null,
+      "binding": null,
+      "uid": "ledger",
+      "report": {
+        "category": "Category",
+        "day": "Date",
+        "amount": "USD",
+        "flow": "Flow",
+        "sample": true
+      }
+    }
+  ]
+}

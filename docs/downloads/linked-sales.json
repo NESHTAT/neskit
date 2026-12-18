@@ -1,0 +1,10 @@
+{
+  "format": "neskit/3",
+  "theme": "Ocean",
+  "columns": 1,
+  "blocks": [
+    {"uid":"heading","kind":"title","label":"Regional sales"},
+    {"uid":"bars","kind":"chart","label":"Units sold","source":"orders","binding":{"group":"Region","value":"Units","top":false}},
+    {"uid":"orders","kind":"table","label":"Orders","value":"Region, Units"}
+  ]
+}

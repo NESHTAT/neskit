@@ -1,0 +1,16 @@
+https://github.com/CopilotKit/CopilotKit/blob/bbc3702f284b1fbb1d26274c444071d035e5c49f/packages/react-core/src/v2/hooks/use-agent.tsx
+https://github.com/CopilotKit/CopilotKit/blob/bbc3702f284b1fbb1d26274c444071d035e5c49f/packages/runtime/src/v2/runtime/core/runtime.ts
+https://github.com/CopilotKit/CopilotKit/blob/bbc3702f284b1fbb1d26274c444071d035e5c49f/examples/v2/docs/reference/use-agent.mdx
+https://github.com/google/mesop/blob/a0cf0d5f3805dcdf216afd3914869c808bbfd703/mesop/runtime/runtime.py
+https://github.com/google/mesop/blob/a0cf0d5f3805dcdf216afd3914869c808bbfd703/mesop/server/server.py
+https://github.com/google/mesop/blob/a0cf0d5f3805dcdf216afd3914869c808bbfd703/docs/guides/state-management.md
+https://github.com/NousResearch/hermes-agent/blob/bec02f9c7b0846051d4c1472cbefd3e173e915b6/run_agent.py
+https://github.com/NousResearch/hermes-agent/blob/bec02f9c7b0846051d4c1472cbefd3e173e915b6/tools/registry.py
+https://github.com/NousResearch/hermes-agent/blob/bec02f9c7b0846051d4c1472cbefd3e173e915b6/LICENSE
+https://github.com/flet-dev/website/blob/98661dabad0e382620a65a4dae31d21a3ed4c90e/blog/2024-03-06-flet-fastapi-and-async-api-improvements.md
+https://github.com/widgetti/solara/blob/7af351d9d291057aa50c73428c6cda9a7982ef60/solara/website/pages/documentation/advanced/content/20-understanding/17-rules-of-hooks.md
+https://github.com/gradio-app/gradio/blob/cb9ce1c5989627e4087deb2da065374f3aa3c88d/guides/04_additional-features/01_queuing.md
+https://github.com/AnswerDotAI/fasthtml/blob/eb33f025d704573e3eb8996344453d56979c2a92/ship/api/00_core.ipynb
+https://github.com/Avaiga/taipy-doc/blob/3cce57384f5266091f0ec6bcee0bb8f410fb307a/docs/tutorials/articles/understanding_gui/index.md
+https://github.com/pydantic/pydantic-ai/blob/23514adba1ab096aeb7079bd4a4ef94ec10146fc/docs/agent.md
+https://github.com/pydantic/pydantic-ai/blob/23514adba1ab096aeb7079bd4a4ef94ec10146fc/docs/ui/ag-ui.md

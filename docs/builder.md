@@ -1,0 +1,608 @@
+# App builder
+
+Build a Python app with up to eight pages and export it as one `app.py`.
+Run `neskit workspace --open` and choose **Builder**. You can also open
+**App builder** from `neskit studio --open` for a file-only workflow.
+
+## Group components in a container
+
+1. Choose **Blank canvas → Container**. Name the card `Weekly plan`, set
+   **Inner columns** to `2` and click **Add block**.
+2. Drag **Counter** into the empty card. To add a block without dragging,
+   click **Action button**, choose `Weekly plan` under **Place in** and
+   select the counter as the target. Click **Add block** and try the button.
+3. Select the card heading and choose **Edit container** to change its
+   label or column count. Select a child and choose **Move to page** to
+   take it out of the card. The action stays connected to its target.
+
+Containers occupy one page grid cell. Their own one to three columns
+collapse to one on narrow screens and in cards with 420 px or less of
+content width. Each container and child counts toward the 24-block limit.
+Containers cannot contain other containers.
+
+**Duplicate** copies the entire group and reconnects internal actions and
+charts to the new blocks. It copies layout, not stored records. Removing
+a container keeps its children on the page. Exported Python uses `nk.card`
+and `nk.grid`. Drafts saved in `neskit/22` require a43 or later.
+
+```python
+with nk.card("Weekly plan", responsive=True):
+    with nk.grid(2):
+        nk.text_input("Project")
+        nk.checkbox("Approved")
+```
+
+## Conditional visibility
+
+1. On a blank canvas add **Text input** with the label `Project name`.
+2. Add **Text** with the label `Enter a name`. In **Show when**, choose
+   `1 · Project name — empty`. Add another block for the `filled` case.
+3. Type a name in the preview. The hint disappears and the second block
+   appears. Clearing the field or typing only spaces restores the hint.
+
+To reveal a group, add a **Switch** or **Checkbox** outside the container.
+Edit the container and choose the control's `on` or `off` condition.
+Hidden blocks remain in the outline. Edit one there and select **Always**
+to clear its condition. Hiding a field keeps its value, so other rules
+still use that value. Each block accepts one condition on the same page.
+A visibility button and a condition cannot control the same target.
+
+Export uses `State.subscribe` to apply the initial value and subsequent
+changes. Visibility is a display rule, not validation or access control.
+
+## Button events
+
+Add a text input and choose **Action button → On click → Toggle visibility**.
+Choose the input under **Target block**, enable **Start with target hidden**
+and click **Add block**. Click the button, enter a name, hide the field and
+show it again. Its value stays intact. To control a whole group, target its
+container and keep the button outside it.
+
+Use **Show block** and **Hide block** for separate controls. If any button
+requests a hidden start, the target starts hidden. **Reset visibility** in
+the editor restores that starting state without clearing inputs.
+
+Add another page to enable **Open page**. Choose a **Destination page**.
+Changing its path updates existing buttons. Reassign or remove those buttons
+before deleting the page. Navigating away and back rebuilds local controls.
+Hiding a block changes presentation only; it does not restrict access to data.
+
+## Profit desk
+
+Add a client and receive 10 units of a product priced at `10.00` with
+unit cost `6.00`. Sell three at 10% off and return one. Open **Orders →
+Sales dashboard**. Net sales are `18.00`, cost of sales `12.00` and gross
+profit `6.00`. Gross margin divides profit by net sales (`33.33%`).
+Return on cost divides profit by cost of sales (`50.00%`). A non-positive
+denominator displays `—`. Period ratios use totals, not daily averages.
+
+The order stores the unit cost at checkout. Returns reverse that cost on
+their UTC posting date. This is gross profit before overhead and taxes.
+To configure an Order cart, set **Unit cost field (optional)** to a separate
+decimal product field. Use non-negative amounts with up to two decimal
+places. Changing this setting opens a separate order collection.
+
+### Operating expenses and financial report
+
+In **Profit desk → Orders → Expenses**, add a UTC date, category and positive
+amount (up to two decimal places). For the example above, record `2.50` for
+delivery. Open **Financial report**: gross profit stays at `6.00`, while net
+profit is `3.50`. Enter overheads once; product costs are already included.
+Taxes and other charges are deducted only if entered as expenses.
+
+The report reads all orders, returns and expenses for this order table in
+one snapshot, regardless of customer selection or table search. Apply inclusive
+dates to compare daily net sales and profit, see the ten largest expense
+categories and export daily CSV or JSON. Expense-only days count. Choose a
+shorter range if it contains over 5,000 active days. Reopen to refresh.
+
+The expense editor shows the latest 500 entries. Editing or deleting an
+entry changes the historical report. Backups with expenses require a38 or
+later. A new order collection has its own expense ledger.
+
+## Order cart
+
+Open **Order cart** for multi-item orders. Add a client, then create two
+products priced at `0.10` and `12.34` and receive 10 of each. Under **Orders**
+choose **New order**, select the customer and three units of the first product.
+Choose **Add item** and select two units of the second. The total is `24.98`.
+**Post order** saves the names and prices and deducts all lines together.
+If any product is stale or short of stock, nothing is posted.
+
+Set **Discount (%)** to 10 before posting. The total becomes `22.48`.
+Discounts apply to the entire order in whole percentages from 0 to 100.
+Open **Details → Partial return**, enter 1 for the second product and
+check the refund of `11.10` before confirming. Net sales are now `11.38`.
+Each refund is the difference between the discounted totals before and
+after the return, rounded half up to hundredths. Repeated returns use the
+original prices and discount. **Return history** lists the amounts.
+**Cancel order → Return all to stock** returns only the remaining units.
+These are accounting entries; no payment is transferred.
+
+The summary covers the latest 500 orders matching the selected customer,
+before table search. Gross sales minus discounts and refunds equals net
+sales. In CSV and JSON exports use **Net sales** rather than **Order total**
+for revenue: the latter retains the original discounted total even after
+cancellation. Existing a34 orders open with a zero discount. Use a35 or
+later to reopen projects after posting discounts or partial returns.
+
+To configure this on a Sales desk project, add a decimal price field
+to the product schema and specify its name in **Product price field** on
+the order table. Keep only the integer quantity field in the order schema.
+Schema changes and enabling prices open separate collections. Use 1–20
+distinct products and non-negative prices with up to two decimal places.
+The picker omits invalid prices. Amounts use integer hundredths; use one
+currency throughout the project.
+
+### Sales dashboard
+
+On **Orders**, optionally select a customer. Click **Refresh records** after
+changes in another tab, then **Sales dashboard**. Set either or both inclusive
+UTC dates and click **Apply dates**. **All dates** resets the range.
+Dates filter activity within the latest 500 orders for that customer,
+before text search. Older orders and their returns are outside this snapshot.
+
+Sales and discounts are dated by the first stock movement of each order.
+Returns count on the day they were posted, so a refund-only day can have
+negative net sales and zero orders. The line chart shows active days only.
+The top ten rank products by positive units sold minus units returned
+within the period, grouped by product ID. Export the daily breakdown as
+CSV or JSON for exact amounts. Manual stock movements do not count as orders.
+
+## Sales desk
+
+Open **Sales desk** in Builder layouts to connect clients, stock and orders.
+
+1. On **Clients**, add a customer. On **Stock**, add a product and receive 10 units.
+2. On **Orders**, choose **New order**, select the customer and product,
+   enter 7 units and **Post order**. The customer filter narrows the order list.
+3. Return to **Stock**. The balance is 3 and **Movements** shows a change
+   of −7. Do not record a second sale with **Sell**.
+
+In this unpriced layout each order covers one product. Posted orders are
+read-only. Run the saved project to persist orders.
+SQLite commits the order, movement and balance together. A stale product
+revision or insufficient stock rejects the entire operation. Cancel and
+refresh after a conflict. Backups check each order against a distinct
+movement for the same product and quantity.
+
+To configure your own SQLite order table, select an independent customer
+table as **Parent table** and a stock-enabled table under **Deduct from stock**.
+Both must be outside the orders page. Use exactly one integer field for
+quantity. Changing either link opens a separate collection. Existing
+orders are not replayed. Each picker offers the latest 500 records.
+
+## Stock ledger
+
+Open **Stock ledger** in Builder layouts. Add a product and SKU, receive
+10 units, then sell 7. The table and chart now show 3. A sale of 4 fails
+without changing the balance. **Movements** shows the last 500 changes,
+resulting balances and UTC timestamps, with CSV and JSON export.
+
+For your own independent SQLite table, enter an integer field name under
+**Balance field**. Include at least one other field for the product label.
+Enabling tracking or changing the balance field opens a separate collection.
+Products start at zero. Use positive whole quantities of up to 14 digits.
+Use **Sell** for standalone sales. Only order tables configured with
+**Deduct from stock** post sales automatically. The chart and picker use the latest 500 products.
+
+Run the saved project for persistent records. Each movement updates the
+product and appends its journal entry in one SQLite transaction. If another
+tab posts first, cancel and refresh before retrying. Correct mistakes with
+an opposite movement. Products with history cannot be deleted. Backups
+include movements in the record limit and check balances against the journal.
+
+## Clients and orders
+
+Open **Clients and orders** in Builder layouts. Add two clients, open **Orders**
+and choose a client in **Add record**. Use **Filter by: Customer** to see
+that client's latest 500 orders. The form shows the first field and a short
+ID; a rename keeps the full ID intact. Refresh records after edits in another tab.
+
+To build this yourself, create SQLite tables on two pages. In the child
+table choose **Parent table**. Each child requires one independent parent;
+chains are unsupported. The picker offers the latest 500 parents plus those
+referenced by displayed rows. Changing the link or either schema opens
+a separate collection. Old orders still protect their client from deletion:
+restore the old layout and reassign or delete those orders first.
+Preview rows are temporary. Run the saved project to persist data in SQLite.
+
+## Charts across pages { #linked-pages }
+
+Open **Workspace → Templates → Builder layouts**, filter by **Linked pages**
+and open **Order insights**. Alternatively, [download the design](downloads/order-insights.json)
+and import it via **Load draft**.
+
+1. On **Orders**, click **Add record**. Try `Demo Finch`, `West`, `4` and
+   `42.50`, then **Save record**.
+2. Switch to **Insights**. The first chart totals units by region; the
+   second totals order amounts by customer. Edit or delete the record on
+   **Orders** and revisit **Insights** to see the new totals.
+3. To add a third chart, choose **Bar chart → Data source → Orders / 2 · Sales ledger**.
+   Set **Group by** to `Region` and **Sum column** to `Amount`. Select
+   **Add block**. The number in the menu is the block position, not its ID.
+
+![Order insights with three fictional orders](screens/order-insights.png)
+
+In the exported app, opening `/insights` reads the latest 500 records.
+If another tab changes an order, click **Refresh linked charts**. All charts
+on this page using that source update from one read. There is no background
+polling. Builder uses temporary rows; exports contain the design only.
+
+Only **SQLite table** can supply a chart on a different page. Select a
+non-boolean category and a separate integer or decimal measure. The table
+ID keeps the link stable if you rename the page or move the table. Rebind
+or remove dependent charts before removing the source page, deleting the
+table or changing required fields. Changing the schema opens a separate
+collection as described in [SQLite](#sqlite).
+
+## Studio pulse { #studio-pulse }
+
+Choose **Studio pulse** in Builder or [download the draft](downloads/studio-pulse.json).
+Move across the dark tiles in **Pixel banner** or tap to send a wave.
+Edit **Accent** to change the highlight. Each banner has its own canvas.
+
+![Interactive cover, order count and two linked charts](screens/studio-pulse.png)
+
+**Animated metric** starts at 40 orders. Select **Add 10 orders**: Delivery
+changes from 48 to 60 hours and from $1,920 to $2,400. The chart settings
+represent 100 orders; the metric scales both charts by `orders / 100`.
+**Reset orders** restores the starting value. Download `app.py` to run it
+outside Builder. These are illustrative estimates, not saved transactions.
+
+## Entrance effects { #motion }
+
+Open **Sales actions**, select the **Sales plan** heading on the canvas
+and choose **Rise** under **Properties → Entrance**. Set **Time (ms)**
+to `600`, then click **Apply style**. **Replay** animates the selected
+block again without resetting the slider. **None** removes the effect.
+
+![Sales plan with the entrance controls in the right panel](screens/builder-motion.png)
+
+**Fade** changes opacity, **Rise** also moves up 12 px and **Zoom** grows
+from 96% to full size. Choose 100–1500 ms. Effects run when a block appears,
+not on every value change. Reduced motion in the operating system disables
+these effects. Both the draft and the Python export keep the settings.
+In Python, wrap the components that should enter together:
+
+```python
+from neskit.block_style import BlockStyle
+
+with BlockStyle(motion="rise", duration=600).frame():
+    nk.title("Sales plan")
+```
+
+## Layout assistant { #assistant }
+
+Open **AI assistant** in Builder, or visit `/builder?assistant=1` in your
+local Workspace. Offline mode uses English and Russian keywords to choose
+from six templates: Studio pulse, sales plan, SQLite orders, tasks, finance and API sales.
+
+![Sales plan proposed by the layout assistant](screens/builder-assistant.png)
+
+1. Enter `Sales plan at 75%, 2 columns` and select **Generate layout**.
+2. Click **Add 10** in the preview. Target becomes 85 and East becomes 170.
+   The design still starts at 75. Changing the brief discards the preview.
+3. **Add to page** appends the blocks using your existing columns.
+   **Replace page** uses the proposed blocks and columns on this page only.
+   Both choices keep the project theme, other pages and routes. Applied
+   changes follow the project's autosave setting and support **Undo**.
+4. Edit the blocks and download `app.py` or `draft.json` as usual. **Close**
+   discards an unapplied proposal. A page can contain up to 24 blocks.
+
+### Connect a model
+
+Install the `ai` extra and set `NESKIT_BASE_URL` (including `/v1`),
+`NESKIT_MODEL` and optionally `NESKIT_API_KEY` on the server before starting
+Workspace. The first model name is used. It must support Chat Completions
+with strict `json_schema` output. See [AI configuration](ai.md).
+
+Enable **Use configured model** and click **Generate layout**. Only the
+brief (up to 1,500 characters), layout instructions and schema are sent.
+Use fictional examples. The assistant does not attach existing pages or rows.
+Model responses describe components, never executable code or API connections.
+Builder checks settings, references and table bindings before preview. Invalid
+responses leave the page unchanged. The brief is not stored separately in
+the draft, but text repeated in generated labels or values is part of the app.
+
+## Load an API table { #api-table }
+
+Open **API sales** or `/builder?example=api-sales` in Workspace. Click
+**Refresh data** twice. The offline `DEMO` source alternates between two
+fictional snapshots. The first totals 230 units, including 150 in East.
+The second totals 310. The chart and table update together.
+
+![API table and chart after the second refresh](screens/builder-api.png)
+
+[Download api-sales.json](downloads/api-sales.json){ download="" .download }
+
+### Try a real HTTP request locally
+
+1. Download [regional-sales.json](downloads/regional-sales.json) into an empty
+   directory. In that directory run `python -m http.server 8766 --bind 127.0.0.1`.
+2. In a second terminal, start Workspace with a named source:
+
+   ```bash
+   export NESKIT_API_SALES_URL=http://127.0.0.1:8766/regional-sales.json
+   neskit workspace --open
+   ```
+
+3. In **Builder**, load **API sales**. Edit **Regional sales**, set
+   **Source name** to `SALES`, **Array path** to `data.items`, and keep
+   **JSON columns** as `Region, Units`. Select **Apply**, then **Refresh data**.
+4. Change West from 80 to 90 in the served file and save it. Refresh again:
+   the total changes from 230 to 240. Stop the file server and refresh once
+   more. The error appears beside the table and the last good rows remain.
+
+For your own layout, add **API table** and **Bar chart**. Select the table
+in **Data source**, then set **Group by** and **Sum column**. Leave the path
+blank for a top-level array. For nested arrays, use up to eight dot-separated
+object keys. Column names are case-sensitive; only selected scalar fields
+are imported. An empty array clears the table and chart.
+
+### Server settings
+
+Set `NESKIT_API_<NAME>_URL` before starting Workspace or the exported app.
+Use an uppercase source name (letters, digits and underscores, starting with
+a letter, up to 32 characters). `DEMO` is reserved for offline data. Set
+`NESKIT_API_<NAME>_TOKEN` on the server for optional Bearer authentication.
+The draft, ZIP and Python source include the name and field mapping, not
+the configured URL, token or fetched rows.
+
+Each refresh sends one server-side GET, without redirects. Use HTTPS, or
+HTTP on `127.0.0.1` or `[::1]` for local tests. Return uncompressed UTF-8
+JSON (`application/json` or a `+json` media type) with HTTP 200. Limits:
+10 seconds, 512,000 bytes, 5,000 rows, 32 selected columns, 256 characters
+per text cell. Tables and charts are local to the current page.
+
+## Click actions { #actions }
+
+Select **Sales actions** or open `/builder?example=sales-actions` in your local
+Workspace. **Add 10** changes Target from 60 to 70 and East from 120 to 140.
+**Full plan** sets the target to 100. **Reset plan** returns it to 60.
+
+![Sales plan with four action buttons and a linked chart](screens/builder-actions.png)
+
+[Download sales-actions.json](downloads/sales-actions.json){ download="" .download }
+
+1. Select **Action button**. In **Target block**, choose a slider, progress
+   control or counter on this page.
+2. Name the button `Half plan`, select **Set value** in **On click**, enter
+   `50` in **Amount** and click **Add block**. Try it in Live preview.
+3. Move the button above its target and download `app.py`. Run
+   `neskit run app.py --open` and click **Half plan**. East now shows 100.
+
+Add and Subtract take whole amounts from 0 to 9999. Percentages stop at 0
+and 100. A counter cannot go below zero; its **Set value** accepts 0–9999.
+Reset uses the configured initial value. Each click changes one control in
+the current tab. The draft saves the rule, not the result of a test click.
+Reassign or remove dependent buttons before deleting their target.
+
+## SQLite records { #sqlite }
+
+![Order book with three test records and a linked chart](screens/builder-orders.png)
+
+[Download the empty order book](downloads/order-book.json){ download="" .download }
+
+1. Select **Order book**. Choose **Add record** and enter `Finch`, `North`,
+   `4`, `150.25` and `2026-12-20`. Check **Paid**, then **Save record**.
+   The sales chart updates. **Edit** opens the same form for changes or
+   **Delete record**, then **Confirm deletion**.
+2. Builder uses temporary test records. For persistent data select **Create
+   project**, **Start**, then **Open app** and enter the order in the running app.
+   Stop and restart it. The order lives in `app.sqlite3` beside `app.py`.
+   Renaming the script changes the database filename.
+3. Use **Refresh records** to see changes from another tab. If someone
+   changed the same record, cancel the stale edit, refresh and try again.
+
+To design your own form, select **SQLite table** and add up to eight fields.
+Choose Text (1–80 characters), Integer (up to 14 digits), Decimal (up to
+eight fractional digits, stored as decimal text), Date or Yes / No. All
+fields are required. For a **Bar chart**, select the table as **Data source**,
+then choose a category and a numeric field. The table and chart use the latest
+500 inserted records. Search narrows the table and exports, not the chart.
+The chart shows the top 100 categories and totals all loaded rows.
+
+Each block uses a separate SQLite collection keyed by its ID and field
+definitions. Renaming a field, changing its type or adding/removing fields
+opens a new collection. Restoring the original layout reconnects to the old
+records; project history does not reverse data edits. ZIP exports contain the
+design and generated application, not the database.
+
+## Pages and navigation { #pages }
+
+![Finance page in a three-page project](screens/builder-pages.png)
+
+[Download a three-page design](downloads/business-pages.json){ download="" .download }
+
+Select **Load draft**, upload the JSON and click **Restore draft**. Follow **Sales plan**
+to adjust the forecast or **Finance** to filter cash flow. The same links
+work in **Full width**. In the exported application the addresses are `/`,
+`/plan` and `/finance`. Each address works on a direct visit or reload.
+
+1. Select **+** beside **Pages**. Enter `Team notes` and `/team`. Use a unique
+   lowercase path starting with a letter after `/`, then letters, numbers
+   or hyphens. **Create page** adds a heading you can edit.
+2. Select a page in the library. Use the pencil to rename it, the copy icon
+   to duplicate the layout, or **Up** and **Down** to change navigation order.
+   The first page always stays at `/`. **Undo** also reverses page deletion.
+3. Each page has its own columns and blocks. Charts can also read a
+   [SQLite table on another page](#linked-pages). Theme,
+   revision history and the 32 KiB design limit apply to the whole project.
+   Switching pages rebuilds preview controls. Uploaded rows stay local to
+   their page during navigation and are excluded from copies and exports.
+
+Search the component library, then select a block in **Layout** to edit it.
+On wide screens the library and settings sit on either side of the canvas.
+Use **Phone**, **Tablet** and **Desktop** to limit the canvas to 390 px,
+768 px or the available width. These are width previews, not device emulators.
+
+## Design on the canvas { #canvas }
+
+![Selected heading with resize handles and style properties](screens/builder-canvas.png)
+
+Drag **Heading** from the library. The blue line shows whether it will land
+before or after a block. Use the dotted handle to move it again. Clicking a
+library button instead lets you configure the block before adding it.
+
+Select the heading and drag its side handle, or set **Width** to `80` in
+**Properties**. Width is 25–100% of the column. Try padding `16`, text size
+`34`, text `#2443B7` and background `#EAF0FF`. Choose **Block position →
+Right** and **Text alignment → Center** to center the heading inside a
+right-aligned block. Its resize handle moves to the left. Choose **Bold**,
+set **Border** to `#B6C7FF` and **Radius** to `18` (0–48 px, blank for default).
+
+Valid edits appear immediately on the canvas. **Apply style** commits the
+changes to the draft and generated Python in a single undo step. **Discard**
+or selecting another block abandons the preview. **Copy style** copies the
+current valid settings, including preview changes. Select another block and
+choose **Paste style** to apply them without replacing its content. This
+clipboard belongs to the current editor tab.
+Padding accepts 0–48 px and text size accepts 12–64 px or a blank default.
+Styles go into the draft and Python export. Styling preserves preview inputs.
+
+Right-click a block to edit, duplicate or delete it. With the block focused,
+press Enter to edit, Delete to remove or Escape to deselect. On the canvas,
+use Ctrl+D to duplicate, Ctrl+Z to undo and Ctrl+Shift+Z to redo
+(Command on macOS).
+
+## Filter a dashboard { #report }
+
+Choose **Finance dashboard** to edit a sample report. Set **From** to
+`2026-02-01` and **Through** to `2026-02-07`. Two transactions give $3,150
+income, $720 expenses and $2,430 net. Select **Rent** for −$720.
+**Clear filters** restores all nine transactions.
+
+Select **Full width** next to **Live preview** to hide the editor and read
+the report. **Show editor** brings it back without resetting your filters.
+
+![Filtered cash flow and matching transactions](screens/builder-report.png)
+
+[Editable draft](downloads/finance-dashboard.json){ download="" .download }
+[Sample ledger](downloads/ledger.csv){ download="" .download }
+
+For your own data, enable **Shared filters & KPIs** on a **Data table**.
+Choose optional category (up to 500 choices), date (`YYYY-MM-DD`) and sum
+columns. Leave **USD flow column** empty for ordinary sums. For cash flow,
+use `Income` or `Expense` with nonnegative USD amounts in whole cents.
+Expenses appear as negative bars. Search, dates and category apply together
+to every chart linked to this table. Export includes all matching pages.
+An em dash means no matches; zero is a measured value.
+
+```python
+from neskit.dataset import Dataset, Report, Sum
+
+# Inside a page function:
+net = Sum("Category", "USD")
+ledger = Dataset(
+    ["Date", "Category", "Flow", "USD", "Note"], [net],
+    report=Report("Category", "Date", "USD", "Flow", sample=True),
+)
+ledger.chart(net)
+ledger.table()
+```
+
+Successful imports replace the sample and clear filters. Drafts and Python
+exports store configuration only. Disable the sample to start empty.
+
+## Chart an uploaded file { #linked }
+
+[Linked sales draft](downloads/linked-sales.json){ download="" .download }
+[Sample CSV](downloads/regions.csv){ download="" .download }
+
+Select **Load draft**, upload `linked-sales.json` and click **Restore draft**.
+Upload `regions.csv` under **Orders**. Four regions total 720 units. Append
+`East,50` to the file and upload again: East becomes 250 and the total is 770.
+
+![Builder showing the uploaded regional sales](screens/builder-data.png)
+
+To build it yourself, add a **Data table** with `Region, Units`. Add a **Bar chart**
+and choose the table under **Data source**, `Region` under **Group by** and
+`Units` under **Sum column**. With shared filters off, sorting and searching affect the table
+and export only. The chart uses every uploaded row.
+
+```python
+import neskit as nk
+from neskit.dataset import Dataset, Sum
+
+app = nk.App("Regional sales")
+
+@app.page("/")
+def home():
+    units = Sum("Region", "Units")
+    orders = Dataset(["Region", "Units"], [units])
+    orders.chart(units)
+    orders.table()
+
+app.run()
+```
+
+Use distinct column names, printable categories up to 80 characters and
+decimal numbers with up to 14 integer and 8 fractional digits. Prefer strings
+for precise decimals in JSON. Invalid imports preserve the previous snapshot.
+Over 100 categories? Filter the input file or select **Show Top 100 if needed**.
+The chart then shows the largest sums and reports the total for all categories.
+
+## Try the sales plan
+
+![Two-column sales plan with a linked chart](screens/builder-linked.png)
+
+[Sales plan draft](downloads/sales-plan.json){ download="" .download }
+[Sample CSV](downloads/regions.csv){ download="" .download }
+
+Select **Load draft**, upload `sales-plan.json` and click **Restore draft**.
+Change **Target reached** from 75 to 100. The East projection rises from
+150 to 200 units. Drag a dotted handle to reorder the blocks, or use **Up** and **Down**.
+Links survive reordering. Removing a source restores the chart's fixed values.
+
+**Columns** lays out one to three blocks per row, collapsing to one on small
+screens. **Theme** applies Monochrome, Ocean, Paper or Ink to both the preview
+and exported app. The editor accepts earlier single-column drafts.
+
+## Build a release planner
+
+1. In **Layout**, select **Release planner**, change the heading and click **Apply**.
+2. Select **Priority** and enter `Low, Normal, High` as the options.
+3. Add a **Bar chart** with `Jan:12, Feb:19, Mar:16`. Set **Scale by (%)**
+   to **4 · Capacity**, then select **Add block**.
+4. Select **Up** to move the chart one position. Use **Undo** and **Redo**
+   to try different arrangements. **Clear all** can also be undone.
+5. In **Live preview**, change **Capacity**. The progress bar and chart follow it.
+   **Reset** returns to the configured value.
+
+## Choose components
+
+|Block|Settings and behavior|
+|---|---|
+|Heading, Text, Badge|Display a line of text. The first heading also names the app.|
+|Text input, Date|Label and optional starting text or `YYYY-MM-DD` date.|
+|Dropdown|Unique comma-separated choices. The first is selected initially.|
+|Checkbox, Switch|Start on or off.|
+|Slider|Integer from 0 to 100.|
+|Progress|Slider linked to a progress bar and a reset button.|
+|Counter|Initial count from 0 to 9999 and an increment button.|
+|Action button|Change a number, show or hide a block, or open another project page.|
+|Bar chart|Sum a table column by category, or supply `name:number` pairs and optionally scale them with a numeric control.|
+|Data table|Comma-separated column names. Upload a CSV or JSON array of records with those columns, search, sort and export the results.|
+|API table|Refresh a JSON array from a named GET endpoint and chart selected columns.|
+|SQLite table|Define typed fields, edit records in a generated form and link a chart to a numeric field.|
+
+Moving or renaming a table retains its data and chart links. Rebind a linked
+chart before removing its source. Uploaded rows belong to the current page
+and are excluded from drafts and Python exports. Reload the file after
+restoring a draft. Draft format v9 stores API names and array paths and accepts v1–v8 imports.
+
+Use up to 24 blocks per page. Editing a layout resets preview interactions. The exported
+app starts from the configured defaults. Add custom logic to the Python file
+to connect independent controls or persist user input.
+
+## Save and resume
+
+* **Save draft** downloads `draft.json`. Use **Load draft** to upload it or
+  paste its contents, then **Restore draft**. Drafts are limited to 32 KiB.
+  Unsaved changes and the 40-step undo history belong to the current editor tab.
+* **Download app.py** exports a standalone script. In an environment with
+  Neskit installed, run `neskit run app.py --port 8081 --open`.
+* In [Workspace](workspace.md), **Create project** saves both files in a new
+  folder. Select **Start** and **Open app** to run it. Use **Edit project**
+  to [compare or restore revisions](workspace.md#history).

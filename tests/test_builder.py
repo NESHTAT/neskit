@@ -1,0 +1,294 @@
+import ast
+import json
+
+import pytest
+
+from neskit.block_style import BlockStyle
+from neskit.builder import (
+    TOOLS,
+    Block,
+    Draft,
+    Page,
+    actions_draft,
+    finance_draft,
+    python_source,
+    restore,
+    serialize,
+)
+from neskit.layouts import order_insights
+from neskit.workspace import Workspace
+
+
+def test_linked_charts_require_one_compatible_external_sqlite_source():
+    project = order_insights()
+    moved = project.with_screen(0, project.screen(0).reorder(1, 0))
+    assert restore(serialize(moved)) == moved
+    raw = json.loads(serialize(moved))
+    raw["home"] = "Sales"
+    assert "Sales / Sales ledger" in python_source(restore(json.dumps(raw)))
+    for edit in ("missing", "ambiguous", "column", "legacy", "local"):
+        broken = json.loads(serialize(moved))
+        table = broken["blocks"][0]
+        if edit == "missing":
+            broken["blocks"].clear()
+        elif edit == "ambiguous":
+            broken["pages"].append(dict(name="Copy", path="/copy", blocks=[table]))
+        elif edit == "column":
+            table["value"] = table["value"].replace("Units:integer", "Units:text")
+        elif edit == "legacy":
+            broken["format"] = "neskit/11"
+        else:
+            broken["pages"][0]["blocks"].append(broken["blocks"].pop(0))
+        with pytest.raises(ValueError):
+            restore(json.dumps(broken))
+
+
+def test_page_local_sources_and_routes():
+    report = finance_draft()
+    extra = Page("Отчёт", "/sales", report.blocks, 2)
+    project = Draft(report.blocks, pages=(extra,), home="Today's overview")
+    raw = serialize(project)
+    assert restore(raw) == project
+    code = python_source(project)
+    compile(code, "app.py", "exec")
+    assert code.count("data_3 = Dataset(") == 2
+    assert code.count("with nk.grid(2)") == 1
+    damaged = json.loads(raw)
+    del damaged["pages"][0]["blocks"][2]
+    with pytest.raises(ValueError):
+        restore(json.dumps(damaged))
+    for path in ["/", "/sales", "/docs", "/../file", "/a?x", "//host", "/{param}"]:
+        with pytest.raises(ValueError):
+            Draft((), pages=(extra, Page("Other", path, ())))
+    with pytest.raises(ValueError):
+        Draft((), pages=(Page("HOME", "/other", ()),))
+
+
+def test_styled_grid_export_and_legacy_source():
+    style = BlockStyle(80, 16, 34, "#2443B7", "#EAF0FF")
+    title = Block("title", "Report", style=style)
+    draft = Draft((title, Block("text", "Caption")), columns=2)
+    restored = restore(serialize(draft))
+    assert restored == draft
+    code = python_source(restored)
+    assert (
+        "with BlockStyle(width=80, padding=16, size=34, color='#2443B7', background='#EAF0FF').frame():"
+        in code
+    )
+    compile(code, "app.py", "exec")
+    assert "BlockStyle" not in python_source(Draft((Block("title", "Old"),)))
+    raw = json.loads(serialize(draft))
+    for key, value in [
+        ("background", "url(bad)"),
+        ("color", "#abcd"),
+        ("size", True),
+        ("width", 24),
+        ("motion", "rise;display:none"),
+        ("duration", True),
+        ("padding", 49),
+        ("weight", True),
+        ("weight", 900),
+        ("radius", 49),
+        ("position", "fixed"),
+        ("align", "left;display:none"),
+        ("border", "red"),
+    ]:
+        raw["blocks"][0]["style"] = {key: value}
+        with pytest.raises(ValueError):
+            restore(json.dumps(raw))
+
+
+def test_design_export_and_old_motion():
+    legacy = BlockStyle(motion="rise", duration=420)
+    assert (
+        legacy.source()
+        == "BlockStyle(width=100, padding=0, size=0, color='', background='', motion='rise', duration=420)"
+    )
+    style = BlockStyle(
+        width=75,
+        position="right",
+        align="center",
+        weight=700,
+        radius=18,
+        border="#123ABC",
+    )
+    draft = Draft((Block("title", "Welcome", style=style),))
+    assert restore(serialize(draft)) == draft
+    with pytest.raises(ValueError):
+        restore(serialize(draft).replace("neskit/22", "neskit/18"))
+    assert (
+        "position='right', align='center', weight=700, radius=18, border='#123ABC'"
+        in python_source(draft)
+    )
+
+
+def test_container_bindings_and_export():
+    group = Block("container", "Reading", "2", uid="card")
+    count = Block("counter", "Books", "0", container_uid="card")
+    action = Block("action", "Add five", "add:5", source=2, container_uid="card")
+    draft = Draft((group, count, action, Block("text", "Outside")), columns=2)
+    assert restore(serialize(draft)) == draft
+    with pytest.raises(ValueError):
+        restore(serialize(draft).replace("neskit/22", "neskit/19"))
+    with pytest.raises(ValueError):
+        draft.place(0, "card")
+    with pytest.raises(ValueError):
+        draft.place(1, "unknown")
+    with pytest.raises(ValueError):
+        Block("container", "Bad", "4")
+    copies = draft.copies([0, 1, 2], 4)
+    assert copies[1].container_uid == copies[0].uid != group.uid
+    assert copies[2].source == 6
+    moved = draft.reorder(0, 3)
+    assert moved.blocks[1].source == 1
+    code = python_source(moved)
+    assert "with nk.card('Reading', responsive=True):" in code
+    assert code.index("Outside") < code.index("Books")
+    compile(code, "app.py", "exec")
+    ungrouped = moved.reorder(3, None)
+    assert ungrouped.children() == [0, 1, 2]
+    assert ungrouped.blocks[0].label == "Outside"
+    assert ungrouped.blocks[2].source == 2
+
+
+def test_linked_chart_moves_and_legacy_drafts():
+    old = restore(
+        '{"format":"neskit/1","blocks":[{"kind":"slider","label":"Rate","value":"75"}]}'
+    )
+    assert old.columns == 1 and old.theme == "Monochrome"
+    linked = Draft((*old.blocks, Block("chart", "Plan", "A:20", source=1)), 3, "Ink")
+    moved = linked.reorder(0, 1)
+    assert moved.blocks[0].source == 2
+    assert restore(serialize(moved)) == moved
+    assert moved.reorder(1, None).blocks[0].source == 0
+    with pytest.raises(ValueError):
+        Draft((Block("chart", "Plan", "A:20", source=1),))
+
+
+def test_conditional_layout():
+    card = Block("container", "Details", "2", uid="card")
+    field = Block("text_input", "Name", uid="name", container_uid="card")
+    hint = Block("text", "Enter name", when="off:name", container_uid="card")
+    draft = Draft((card, hint, field))
+    assert restore(serialize(draft)) == draft
+    copy = draft.copies([0, 1, 2])
+    assert copy[1].condition_uid == copy[2].uid != "name"
+    assert draft.reorder(2, 0).blocks[2].condition_uid == "name"
+    compile(python_source(draft), "app.py", "exec")
+    with pytest.raises(ValueError):
+        restore(serialize(draft).replace("neskit/22", "neskit/21"))
+    with pytest.raises(ValueError):
+        draft.reorder(2, None)
+    with pytest.raises(ValueError):
+        Draft((Block("container", "Loop", "1", uid="card", when="on:name"), field))
+    with pytest.raises(ValueError):
+        Draft(
+            (
+                Block("switch", "First", "On", uid="a", when="off:b"),
+                Block("checkbox", "Second", "Off", uid="b", when="on:a"),
+            )
+        )
+    with pytest.raises(ValueError):
+        Draft((*draft.blocks, Block("action", "Hide", "hide", source=2)))
+    with pytest.raises(ValueError):
+        Block("text", "Invalid", when="on:foo()")
+
+
+def test_visual_actions_and_routes():
+    draft = Draft(
+        (
+            Block("action", "Details", "toggle:hidden", source=2),
+            Block("container", "Notes", "1"),
+            Block("action", "Next", "page:/more"),
+        ),
+        pages=(Page("More", "/more", (Block("action", "Back", "page:/"),)),),
+    )
+    assert restore(serialize(draft)) == draft
+    assert draft.reorder(1, 0).visibility_targets() == {1: False}
+    code = python_source(draft)
+    compile(code, "app.py", "exec")
+    assert "block_2.set_visibility(False)" in code
+    assert "app.navigate('/more')" in code
+    with pytest.raises(ValueError):
+        restore(serialize(draft).replace("neskit/22", "neskit/20"))
+    with pytest.raises(ValueError):
+        serialize(draft.screen(0))
+    with pytest.raises(ValueError):
+        Draft((Block("action", "Self", "hide", source=1),))
+    for path in ("/", "//example.org", "/missing", "/../more", "https://example.org"):
+        with pytest.raises(ValueError):
+            serialize(Draft((Block("action", "Open", "page:" + path),)))
+
+
+def test_actions_keep_target_and_reject_invalid_bindings():
+    draft = actions_draft().reorder(1, 6)
+    assert restore(serialize(draft)) == draft
+    assert all(b.source == 7 for b in draft.blocks[1:6])
+    with pytest.raises(ValueError):
+        draft.reorder(6, None)
+    raw = json.loads(serialize(draft))
+    for key, value in [
+        ("source", "plan"),
+        ("source", "raise"),
+        ("source", None),
+        ("value", "set:101"),
+        ("value", "add:-1"),
+        ("value", "set:1;print(1)"),
+        ("value", "reset:10"),
+    ]:
+        invalid = json.loads(json.dumps(raw))
+        invalid["blocks"][1][key] = value
+        with pytest.raises(ValueError):
+            restore(json.dumps(invalid))
+
+
+def test_builder_round_trip(tmp_path):
+    literal = """Title ' " ); print('not code') #"""
+    blocks = (
+        Block("title", literal),
+        *(
+            Block(
+                k,
+                v[1],
+                v[2],
+                source=list(TOOLS).index("slider") + 2 if k == "action" else 0,
+            )
+            for k, v in TOOLS.items()
+        ),
+    )
+    manager = Workspace(tmp_path)
+    draft = Draft(blocks)
+    manager.create_draft("demo", draft)
+    restored = Workspace(tmp_path).projects["demo"]
+    assert restored.template == "builder"
+    assert restore((restored.directory / "draft.json").read_text()) == draft
+    script = (restored.directory / "app.py").read_text()
+    tree = ast.parse(script)
+    assert any(
+        isinstance(n, ast.Constant) and n.value == literal for n in ast.walk(tree)
+    )
+    assert not any(isinstance(n, ast.Name) and n.id == "print" for n in ast.walk(tree))
+    assert python_source(restore(serialize(draft))) == script
+
+
+@pytest.mark.parametrize(
+    "kind,value",
+    [
+        ("__dict__", ""),
+        ("progress", "101"),
+        ("slider", "0.5"),
+        ("counter", "-1"),
+        ("chart", "A:NaN"),
+        ("chart", "A:1,A:2"),
+        ("date_input", "2026-02-29"),
+        ("select", "Red, Red"),
+        ("switch", True),
+    ],
+)
+def test_invalid_draft(kind, value):
+    raw = {
+        "format": "neskit/1",
+        "blocks": [{"kind": kind, "label": "Test", "value": value}],
+    }
+    with pytest.raises(ValueError):
+        restore(json.dumps(raw))

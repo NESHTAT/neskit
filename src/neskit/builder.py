@@ -1,0 +1,2944 @@
+"""Page-local visual editor. Drafts contain data, never Python expressions."""
+
+import json
+import re
+from collections.abc import Callable
+from contextlib import nullcontext
+from dataclasses import asdict, dataclass, field, replace
+from datetime import date
+from importlib.resources import files
+from typing import TYPE_CHECKING
+from uuid import uuid4
+
+from nicegui import events, ui
+
+import neskit as nk
+
+from .api_table import ApiSource, ApiTable
+from .block_style import DESIGN_KEYS, BlockStyle
+from .dataset import Dataset, Report, Sum, aggregate
+from .formats import DataIssue, check_columns
+from .i18n import t
+from .records_table import RecordsTable, check_sum, fields, schema_editor
+from .studio import PRESETS
+
+if TYPE_CHECKING:
+    from .revisions import History, Revision
+
+LIMIT = 24
+VERSION = 22
+FORMAT = f"neskit/{VERSION}"
+TABLES = ("table", "sqlite", "api")
+PAGE_LIMIT = 8
+COUNTERS = ("counter", "animated_metric")
+SOURCES = ("slider", "progress", *COUNTERS)
+ACTIONS = {"add": "Add", "subtract": "Subtract", "set": "Set value", "reset": "Reset"}
+VISIBILITY = {"show": "Show block", "hide": "Hide block", "toggle": "Toggle visibility"}
+VISUAL_ACTIONS = {*VISIBILITY, "toggle:hidden", "show:hidden"}
+CONDITION_INPUTS = ("switch", "checkbox", "text_input")
+# SDK name: display name, sample label, initial setting, setting label
+TOOLS = {
+    "title": ("Heading", "Project brief", "", ""),
+    "container": ("Container", "Section", "2", "Inner columns"),
+    "pixel_banner": ("Pixel banner", "Studio report", "#1745df", "Accent (#RRGGBB)"),
+    "animated_metric": ("Animated metric", "Orders", "40", "Initial count (0–9999)"),
+    "text": ("Text", "Set a target for this release.", "", ""),
+    "badge": ("Badge", "In review", "", ""),
+    "text_input": ("Text input", "Owner", "", "Initial text"),
+    "date_input": ("Date", "Due date", "", "Initial date (YYYY-MM-DD)"),
+    "select": (
+        "Dropdown",
+        "Priority",
+        "Low, Normal, High",
+        "Options, separated by commas",
+    ),
+    "checkbox": ("Checkbox", "Ready for review", "Off", "Initial state"),
+    "switch": ("Switch", "Notifications", "On", "Initial state"),
+    "slider": ("Slider", "Capacity", "50", "Initial value (0–100)"),
+    "progress": ("Progress", "Completion", "60", "Initial value (0–100)"),
+    "counter": ("Counter", "Reviews", "0", "Initial count (0–9999)"),
+    "action": ("Action button", "Add 10", "add:10", "Amount"),
+    "api": (
+        "API table",
+        "Regional sales",
+        "Region, Units",
+        "JSON columns, separated by commas",
+    ),
+    "sqlite": (
+        "SQLite table",
+        "Orders",
+        "Customer:text,Region:text,Units:integer",
+        "Fields",
+    ),
+    "table": (
+        "Data table",
+        "Sales",
+        "Region, Units",
+        "CSV / JSON columns, separated by commas",
+    ),
+    "chart": (
+        "Bar chart",
+        "Tasks by month",
+        "Jan:12, Feb:19, Mar:16",
+        "Points (name:number, …)",
+    ),
+}
+
+
+@dataclass(frozen=True)
+class Block:
+    kind: str
+    label: str
+    value: str = ""
+    source: int = 0
+    binding: Sum | None = None
+    uid: str = field(default_factory=lambda: uuid4().hex)
+    report: Report | None = None
+    style: BlockStyle = BlockStyle()
+    api: ApiSource = ApiSource()
+    linked_uid: str = ""
+    parent_uid: str = ""
+    stock: str = ""
+    catalog_uid: str = ""
+    price: str = ""
+    cost: str = ""
+    container_uid: str = ""
+    when: str = ""
+
+    @property
+    def condition_uid(self) -> str:
+        return self.when.partition(":")[2]
+
+    def catalog_spec(
+        self, links: dict[str, tuple["Page", "Block"]]
+    ) -> tuple[str, str, str, str] | None:
+        if not self.catalog_uid:
+            return None
+        product = links[self.catalog_uid][1]
+        return product.uid, product.value, product.label, product.stock
+
+    def parent_spec(
+        self, links: dict[str, tuple["Page", "Block"]]
+    ) -> tuple[str, str, str] | tuple[str, str, str, str] | None:
+        if not self.parent_uid:
+            return None
+        parent = links[self.parent_uid][1]
+        if parent.stock:
+            return parent.uid, parent.value, parent.label, parent.stock
+        return parent.uid, parent.value, parent.label
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, str) or self.kind not in TOOLS:
+            raise ValueError("Unknown component")
+        if not isinstance(self.when, str) or (
+            self.when and not re.fullmatch(r"(on|off):[a-zA-Z0-9_-]{1,40}", self.when)
+        ):
+            raise ValueError("Invalid visibility condition.")
+        if not isinstance(self.container_uid, str) or (
+            self.kind == "container"
+            and (self.container_uid or self.value not in ("1", "2", "3"))
+        ):
+            raise ValueError("Use a top-level container with 1–3 columns.")
+        if not isinstance(self.style, BlockStyle):
+            raise ValueError("Invalid block style")
+        if not isinstance(self.api, ApiSource) or (
+            self.kind != "api" and self.api != ApiSource()
+        ):
+            raise ValueError("Choose an API table for this connection")
+        if self.report is not None and (
+            self.kind != "table" or not isinstance(self.report, Report)
+        ):
+            raise ValueError("Reports require a table")
+        if not isinstance(self.uid, str) or not re.fullmatch(
+            r"[a-zA-Z0-9_-]{1,40}", self.uid
+        ):
+            raise ValueError("Invalid block ID")
+        if not isinstance(self.parent_uid, str) or (
+            self.parent_uid
+            and (
+                self.kind != "sqlite"
+                or not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", self.parent_uid)
+            )
+        ):
+            raise ValueError("Invalid parent table")
+        if not isinstance(self.linked_uid, str) or (
+            self.linked_uid
+            and (
+                self.source
+                or self.kind != "chart"
+                or not self.binding
+                or not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", self.linked_uid)
+            )
+        ):
+            raise ValueError("Invalid linked SQLite chart")
+        if self.binding is not None and (
+            not (self.source or self.linked_uid) or not isinstance(self.binding, Sum)
+        ):
+            raise ValueError("Choose a table")
+        if (
+            type(self.source) is not int
+            or self.source < 0
+            or (self.source and self.kind not in ("chart", "action"))
+        ):
+            raise ValueError("Invalid source")
+        for text, limit in (
+            (self.label, 160),
+            (self.value, 360 if self.kind == "sqlite" else 160),
+        ):
+            if (
+                not isinstance(text, str)
+                or len(text) > limit
+                or not (text or " ").isprintable()
+            ):
+                raise ValueError(f"Use up to {limit} printable characters per field")
+        if not self.label.strip():
+            raise ValueError("Enter a label")
+        if self.kind == "action":
+            if self.binding or bool(self.source) == bool(self.destination):
+                raise ValueError("Choose an action target.")
+            if self.destination:
+                if not re.fullmatch(r"/(?:[a-z][a-z0-9-]{0,39})?", self.destination):
+                    raise ValueError("Choose a project page.")
+            elif (
+                self.value not in VISUAL_ACTIONS
+                and self.value != "reset"
+                and not re.fullmatch(
+                    r"(add|subtract|set):(0|[1-9][0-9]{0,3})", self.value
+                )
+            ):
+                raise ValueError("Use a whole amount from 0 to 9999")
+        if not TOOLS[self.kind][3] and self.value:
+            raise ValueError("Unexpected setting")
+        if self.kind == "pixel_banner" and not re.fullmatch(
+            r"#[a-fA-F0-9]{6}", self.value
+        ):
+            raise ValueError("Use #RRGGBB for the accent")
+        if self.kind in SOURCES:
+            maximum = 9999 if self.kind in COUNTERS else 100
+            if not self.value.isdecimal() or int(self.value) > maximum:
+                raise ValueError(f"Enter a whole number from 0 to {maximum}")
+        if self.kind in ("switch", "checkbox") and self.value not in ("On", "Off"):
+            raise ValueError("Choose On or Off")
+        if self.kind == "date_input" and self.value:
+            if date.fromisoformat(self.value).isoformat() != self.value:
+                raise ValueError("Use YYYY-MM-DD")
+        if self.kind == "select":
+            items = self.options()
+            if not all(items) or len(set(items)) != len(items):
+                raise ValueError("Enter distinct, non-empty options")
+        if self.kind == "chart" and not self.binding:
+            self.points()
+        if not isinstance(self.cost, str) or (self.cost and not self.price):
+            raise ValueError(
+                "Choose a separate decimal unit cost field and a product label."
+            )
+        if not isinstance(self.price, str) or (self.price and not self.catalog_uid):
+            raise ValueError("Select a stock table.")
+        if not isinstance(self.catalog_uid, str) or (
+            self.catalog_uid
+            and (
+                not self.parent_uid
+                or self.catalog_uid == self.parent_uid
+                or not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", self.catalog_uid)
+            )
+        ):
+            raise ValueError("Choose separate customer and stock tables.")
+        if not isinstance(self.stock, str) or (
+            self.stock and (self.kind != "sqlite" or self.parent_uid)
+        ):
+            raise ValueError("Stock tracking requires an independent SQLite table.")
+        if self.stock:
+            RecordsTable(self.uid, self.value, stock=self.stock)
+        if self.kind == "sqlite":
+            fields(self.value)
+        if self.kind in ("table", "api"):
+            check_columns(self.options())
+            if self.report:
+                self.report.check(self.options())
+
+    def points(self) -> dict[str, float]:
+        result: dict[str, float] = {}
+        for pair in self.options():
+            name, _, raw = pair.partition(":")
+            name = name.strip()
+            try:
+                number = float(raw)
+            except ValueError:
+                raise ValueError("Use name:number pairs, e.g. Jan:12, Feb:19") from None
+            if not 1 <= len(name) <= 32 or name in result or not abs(number) <= 1e12:
+                raise ValueError(
+                    "Use unique names (1–32 characters) and numbers within ±10¹²"
+                )
+            result[name] = number
+        return result
+
+    @property
+    def destination(self) -> str:
+        if self.kind == "action" and self.value.startswith("page:"):
+            return self.value[5:]
+        return ""
+
+    def action(self) -> tuple[str, int]:
+        operation, _, amount = self.value.partition(":")
+        return operation, int(amount) if amount.isdecimal() else 0
+
+    def options(self) -> list[str]:
+        if self.kind == "sqlite":
+            return list(fields(self.value))
+        return [s.strip() for s in self.value.split(",")]
+
+    def arguments(self) -> tuple:
+        if self.kind == "select":
+            return (self.label, self.options())
+        if self.kind in ("switch", "checkbox"):
+            return (self.label, self.value == "On")
+        if self.kind in ("date_input", "text_input", "pixel_banner"):
+            return (self.label, self.value)
+        return (self.label,)
+
+    def render(
+        self,
+        index: int,
+        controls: dict[int, nk.State[int]],
+        charts: dict[int, nk.State[dict[str, float]]],
+        tables: dict[int, Dataset],
+        target_kind: str = "",
+    ) -> None:
+        if self.kind == "action":
+            operation, amount = self.action()
+
+            def click() -> None:
+                target = controls[self.source]
+                if operation == "reset":
+                    target.reset()
+                elif operation == "set":
+                    target.set(amount)
+                elif operation == "subtract":
+                    target.update(lambda n: max(0, n - amount))
+                elif target_kind in COUNTERS:
+                    target.update(lambda n: n + amount)
+                else:
+                    target.update(lambda n: min(100, n + amount))
+
+            nk.button(self.label, click)
+        elif self.kind == "chart":
+            if self.binding:
+                tables[self.source].chart(self.binding, title=self.label)
+                return
+            nk.text(self.label)
+            charts[index] = nk.State(self.points())
+            nk.chart(charts[index])
+        elif self.kind in TABLES:
+            tables[index].table(title=self.label)
+        elif self.kind in COUNTERS:
+            count = nk.State(int(self.value))
+            controls[index] = count
+            display = nk.metric if self.kind == "counter" else nk.animated_metric
+            display(self.label, count)
+            nk.button(
+                t("Increment", "Увеличить"), lambda: count.update(lambda n: n + 1)
+            )
+        elif self.kind in ("slider", "progress"):
+            level = nk.slider(self.label, 0, 100, value=int(self.value))
+            controls[index] = level
+            if self.kind == "progress":
+                nk.progress(t("Progress"), level)
+                nk.button(t("Reset"), level.reset)
+        else:
+            getattr(nk, self.kind)(*self.arguments())
+
+    def lines(
+        self, index: int, target_kind: str = "", *, language: str = "en"
+    ) -> list[str]:
+        if self.kind == "action":
+            operation, amount = self.action()
+            if self.destination:
+                return [
+                    f"nk.button({self.label!r}, lambda: app.navigate({self.destination!r}))"
+                ]
+            if operation in VISIBILITY:
+                target = f"block_{self.source}"
+                visible = (
+                    f"not {target}.visible"
+                    if operation == "toggle"
+                    else str(operation == "show")
+                )
+                return [
+                    f"nk.button({self.label!r}, lambda: {target}.set_visibility({visible}))"
+                ]
+            add = (
+                f"n + {amount}"
+                if target_kind in COUNTERS
+                else f"min(100, n + {amount})"
+            )
+            call = {
+                "add": f"update(lambda n: {add})",
+                "subtract": f"update(lambda n: max(0, n - {amount}))",
+                "set": f"set({amount})",
+                "reset": "reset()",
+            }[operation]
+            return [f"nk.button({self.label!r}, lambda: value_{self.source}.{call})"]
+        if self.kind in TABLES:
+            return [f"data_{index}.table(title={self.label!r})"]
+        if self.binding:
+            return [
+                f"data_{self.source}.chart({self.binding!r}, title={self.label!r})",
+            ]
+        if self.kind == "chart":
+            return [
+                f"nk.text({self.label!r})",
+                f"points_{index} = {self.points()!r}",
+                f"chart_{index} = nk.State(points_{index})",
+                f"nk.chart(chart_{index})",
+            ]
+        if self.kind in COUNTERS:
+            display = "metric" if self.kind == "counter" else "animated_metric"
+            var = f"value_{index}"
+            return [
+                f"{var} = nk.State({int(self.value)})",
+                f"nk.{display}({self.label!r}, {var})",
+                f'nk.button("{"Увеличить" if language == "ru" else "Increment"}", lambda: {var}.update(lambda n: n + 1))',
+            ]
+        if self.kind in ("slider", "progress"):
+            slider = f"nk.slider({self.label!r}, 0, 100, value={int(self.value)})"
+            if self.kind == "slider":
+                return [f"value_{index} = {slider}"]
+            var = f"value_{index}"
+            return [
+                f"{var} = {slider}",
+                f'nk.progress("{"Прогресс" if language == "ru" else "Progress"}", {var})',
+                f'nk.button("{"Сбросить" if language == "ru" else "Reset"}", {var}.reset)',
+            ]
+        args = ", ".join(map(repr, self.arguments()))
+        return [f"nk.{self.kind}({args})"]
+
+
+@dataclass(frozen=True)
+class Page:
+    name: str
+    path: str
+    blocks: tuple[Block, ...]
+    columns: int = 1
+
+
+@dataclass(frozen=True)
+class Draft:
+    blocks: tuple[Block, ...]
+    columns: int = 1
+    theme: str = "Monochrome"
+    pages: tuple[Page, ...] = ()
+    home: str = "Home"
+    language: str = "en"
+
+    def screens(self) -> tuple[Page, ...]:
+        return (Page(self.home, "/", self.blocks, self.columns), *self.pages)
+
+    def links(self) -> dict[str, tuple[Page, Block]]:
+        """Resolve remote references only on complete projects, not page slices."""
+        pages = self.screens()
+        sources = {}
+        for page in pages:
+            for block in page.blocks:
+                if block.destination and not any(
+                    p.path == block.destination and p.path != page.path for p in pages
+                ):
+                    raise ValueError(
+                        "Reassign page buttons before removing their destination."
+                    )
+                target = block.linked_uid or block.parent_uid
+                if not target:
+                    continue
+                matches = [
+                    (p, b)
+                    for p in pages
+                    for b in p.blocks
+                    if b.kind == "sqlite" and b.uid == target
+                ]
+                if len(matches) != 1 or matches[0][0] is page:
+                    raise ValueError(
+                        f"Rebind or remove “{block.label}” on {page.name} first."
+                    )
+                owner, table = matches[0]
+                if block.parent_uid:
+                    if table.parent_uid or block.uid == table.uid:
+                        raise ValueError("Choose an independent parent table.")
+                    sources[table.uid] = (owner, table)
+                    if block.catalog_uid:
+                        catalogs = [
+                            (p, b)
+                            for p in pages
+                            for b in p.blocks
+                            if b.kind == "sqlite" and b.uid == block.catalog_uid
+                        ]
+                        if (
+                            len(catalogs) != 1
+                            or catalogs[0][0] is page
+                            or not catalogs[0][1].stock
+                            or block.uid == block.catalog_uid
+                        ):
+                            raise ValueError("Select a stock table.")
+                        sources[block.catalog_uid] = catalogs[0]
+                    RecordsTable(
+                        block.uid,
+                        block.value,
+                        parent=block.parent_spec(sources),
+                        catalog=block.catalog_spec(sources),
+                        price=block.price,
+                        cost=block.cost,
+                    )
+                    continue
+                assert block.binding
+                try:
+                    check_sum(fields(table.value), block.binding)
+                except ValueError as exc:
+                    raise ValueError(
+                        f"Check the columns for “{block.label}” on {page.name}."
+                    ) from exc
+                sources[table.uid] = (owner, table)
+        return sources
+
+    def screen(self, index: int) -> "Draft":
+        page = self.screens()[index]
+        return Draft(page.blocks, page.columns, self.theme, language=self.language)
+
+    def with_screen(self, index: int, content: "Draft") -> "Draft":
+        if not index:
+            return replace(
+                self,
+                blocks=content.blocks,
+                columns=content.columns,
+                theme=content.theme,
+            )
+        pages = list(self.pages)
+        pages[index - 1] = replace(
+            pages[index - 1], blocks=content.blocks, columns=content.columns
+        )
+        return replace(self, pages=tuple(pages), theme=content.theme)
+
+    def __post_init__(self) -> None:
+        if self.language not in ("en", "ru"):
+            raise ValueError("Unsupported app language")
+        if len(self.pages) >= PAGE_LIMIT:
+            raise ValueError(f"Use up to {PAGE_LIMIT} pages")
+        for page in self.pages:
+            if (
+                not isinstance(page, Page)
+                or not isinstance(page.path, str)
+                or not re.fullmatch(r"/[a-z][a-z0-9-]{0,39}", page.path)
+                or page.path in {"/docs", "/redoc", "/static"}
+            ):
+                raise ValueError(
+                    "Use a path like /sales with lowercase letters, digits or hyphens"
+                )
+            Draft(page.blocks, page.columns, self.theme)
+        screens = self.screens()
+        if any(
+            not isinstance(p.name, str)
+            or not 1 <= len(p.name) <= 40
+            or p.name.strip() != p.name
+            or not p.name.isprintable()
+            for p in screens
+        ):
+            raise ValueError("Use a page name of 1–40 characters")
+        if len({p.name.casefold() for p in screens}) != len(screens) or len(
+            {p.path for p in screens}
+        ) != len(screens):
+            raise ValueError("Page names and paths must be unique")
+        if (
+            type(self.columns) is not int
+            or not 1 <= self.columns <= 3
+            or self.theme not in PRESETS
+        ):
+            raise ValueError("Invalid layout or theme")
+        if len(self.blocks) > LIMIT:
+            raise ValueError("Too many blocks")
+        if len({b.uid for b in self.blocks}) != len(self.blocks):
+            raise ValueError("Duplicate block ID")
+        containers = {b.uid for b in self.blocks if b.kind == "container"}
+        by_id = {b.uid: b for b in self.blocks}
+        manual = self.visibility_targets()
+        checked: set[str] = set()
+
+        def check_condition(block: Block, path: set[str]) -> None:
+            if block.uid in checked:
+                return
+            if block.uid in path:
+                raise ValueError("Visibility cannot depend on itself.")
+            if block.when:
+                control = by_id.get(block.condition_uid)
+                if not control or control.kind not in CONDITION_INPUTS:
+                    raise ValueError(
+                        "Choose a switch, checkbox or text input on this page."
+                    )
+                check_condition(control, path | {block.uid})
+            if block.container_uid in containers:
+                check_condition(by_id[block.container_uid], path | {block.uid})
+            checked.add(block.uid)
+
+        for i, b in enumerate(self.blocks, 1):
+            if b.when and i in manual:
+                raise ValueError("Remove the visibility button or the condition first.")
+            check_condition(b, set())
+        for item in self.blocks:
+            if item.container_uid and item.container_uid not in containers:
+                raise ValueError("Select a container on this page.")
+            if item.linked_uid:
+                continue
+            if item.binding:
+                if item.source > len(self.blocks):
+                    raise ValueError("Unknown table")
+                table = self.blocks[item.source - 1]
+                if table.report and table.report.sample and item.binding.value != "USD":
+                    raise ValueError("Use USD for the sample ledger sum")
+                if table.kind not in TABLES or not {
+                    item.binding.group,
+                    item.binding.value,
+                } <= set(table.options()):
+                    raise ValueError(
+                        f"Rebind the chart “{item.label}” before removing its columns."
+                    )
+                if table.kind == "sqlite":
+                    check_sum(fields(table.value), item.binding)
+                continue
+            if item.kind == "action" and item.value in VISUAL_ACTIONS:
+                if (
+                    item.source > len(self.blocks)
+                    or self.blocks[item.source - 1].uid == item.uid
+                ):
+                    raise ValueError("Choose a different target block.")
+                continue
+            if item.source and (
+                item.source > len(self.blocks)
+                or self.blocks[item.source - 1].kind not in SOURCES
+            ):
+                raise ValueError("Choose a slider, progress control or counter")
+            if item.kind == "action":
+                operation, amount = item.action()
+                if (
+                    operation == "set"
+                    and amount > 100
+                    and self.blocks[item.source - 1].kind not in COUNTERS
+                ):
+                    raise ValueError("Set a percentage from 0 to 100")
+
+    def reroute(self, old: str, new: str) -> "Draft":
+        def rewrite(blocks: tuple[Block, ...]) -> tuple[Block, ...]:
+            return tuple(
+                replace(b, value="page:" + new) if b.destination == old else b
+                for b in blocks
+            )
+
+        return replace(
+            self,
+            blocks=rewrite(self.blocks),
+            pages=tuple(replace(p, blocks=rewrite(p.blocks)) for p in self.pages),
+        )
+
+    def visibility_targets(self) -> dict[int, bool]:
+        """A show or toggle button may request a hidden initial state."""
+        visible: dict[int, bool] = {}
+        for b in self.blocks:
+            if b.kind == "action" and b.value in VISUAL_ACTIONS:
+                visible[b.source] = visible.get(
+                    b.source, True
+                ) and not b.value.endswith(":hidden")
+        return visible
+
+    def children(self, uid: str = "") -> list[int]:
+        """Indices within the original page; data bindings use these positions."""
+        return [i for i, b in enumerate(self.blocks) if b.container_uid == uid]
+
+    def place(self, index: int, container_uid: str) -> "Draft":
+        blocks = list(self.blocks)
+        blocks[index] = replace(blocks[index], container_uid=container_uid)
+        return replace(self, blocks=tuple(blocks))
+
+    def copies(self, indices: list[int], offset: int = 0) -> tuple[Block, ...]:
+        ids = {self.blocks[i].uid: uuid4().hex for i in indices}
+        positions = {i + 1: offset + j + 1 for j, i in enumerate(indices)}
+        return tuple(
+            replace(
+                b,
+                uid=ids[b.uid],
+                when=b.when.partition(":")[0] + ":" + ids[b.condition_uid]
+                if b.condition_uid in ids
+                else b.when,
+                container_uid=ids.get(b.container_uid, b.container_uid),
+                source=positions.get(b.source, b.source),
+            )
+            for b in (self.blocks[i] for i in indices)
+        )
+
+    def reorder(self, start: int, end: int | None) -> "Draft":
+        order = list(range(len(self.blocks)))
+        old = order.pop(start)
+        if end is not None:
+            order.insert(end, old)
+        elif self.blocks[old].kind == "container":
+            # Keep the children together where the card was displayed.
+            children = self.children(self.blocks[old].uid)
+            before = [i for i in order if i < start and i not in children]
+            after = [i for i in order if i > start and i not in children]
+            order = before + children + after
+        positions = {
+            previous + 1: current + 1 for current, previous in enumerate(order)
+        }
+        return replace(
+            self,
+            blocks=tuple(
+                replace(
+                    self.blocks[i],
+                    source=positions.get(self.blocks[i].source, 0),
+                    container_uid=""
+                    if end is None
+                    and self.blocks[i].container_uid == self.blocks[old].uid
+                    else self.blocks[i].container_uid,
+                )
+                for i in order
+            ),
+        )
+
+    def sums(self, index: int) -> list[Sum]:
+        return [b.binding for b in self.blocks if b.source == index and b.binding]
+
+    def render(
+        self,
+        previous: dict[str, Dataset],
+        decorate: Callable[[int, ui.column], None],
+        *,
+        links: dict[str, tuple[Page, Block]] | None = None,
+        page_data: dict[str, dict[str, Dataset]] | None = None,
+        navigate: Callable[[str], None] | None = None,
+    ) -> dict[str, Dataset]:
+        frames: dict[int, ui.column] = {}
+        inputs: dict[str, nk.State[str] | nk.State[bool]] = {}
+        visible = self.visibility_targets()
+        controls: dict[int, nk.State[int]] = {}
+        charts: dict[int, nk.State[dict[str, float]]] = {}
+        tables: dict[int, Dataset] = {}
+        current: dict[str, Dataset] = {}
+        for i, block in enumerate(self.blocks, 1):
+            if block.kind == "sqlite":
+                parent_preview = None
+                if block.parent_uid and links and page_data:
+                    parent_preview = page_data.get(
+                        links[block.parent_uid][0].path, {}
+                    ).get(block.parent_uid)
+                tables[i] = current[block.uid] = RecordsTable(
+                    block.uid,
+                    block.value,
+                    self.sums(i),
+                    previous=previous.get(block.uid),
+                    parent=block.parent_spec(links or {}),
+                    catalog=block.catalog_spec(links or {}),
+                    price=block.price,
+                    cost=block.cost,
+                    catalog_preview=page_data.get(
+                        links[block.catalog_uid][0].path, {}
+                    ).get(block.catalog_uid)
+                    if block.catalog_uid and links and page_data
+                    else None,
+                    stock=block.stock,
+                    parent_preview=parent_preview,
+                    previews=page_data,
+                )
+            elif block.kind == "api":
+                api = ApiTable(block.api, block.options(), self.sums(i))
+                old = previous.get(block.uid)
+                if (
+                    isinstance(old, ApiTable)
+                    and old.source == api.source
+                    and old.columns == api.columns
+                    and old.refreshes
+                ):
+                    try:
+                        api.accept(old.rows.get())
+                        api.refreshes = old.refreshes
+                    except DataIssue as exc:
+                        ui.notify(f"Refresh {block.label}: {exc}", type="warning")
+                tables[i] = current[block.uid] = api
+            elif block.kind == "table":
+                dataset = Dataset(block.options(), self.sums(i), report=block.report)
+                old = previous.get(block.uid)
+                if old and not isinstance(old, ApiTable) and old.rows.get():
+                    try:
+                        dataset.load(old.rows.get())
+                    except DataIssue as exc:
+                        ui.notify(f"Reload {block.label}: {exc}", type="warning")
+                tables[i] = current[block.uid] = dataset
+
+        def draw(index: int) -> None:
+            i = index + 1
+            block = self.blocks[index]
+            with block.style.frame() as frame:
+                frames[i] = frame
+                if not visible.get(i, True):
+                    frame.set_visibility(False)
+                if block.kind in CONDITION_INPUTS:
+                    inputs[block.uid] = getattr(nk, block.kind)(*block.arguments())
+                    decorate(index, frame)
+                    return
+                if block.destination:
+
+                    def open_page() -> None:
+                        if navigate:
+                            navigate(block.destination)
+
+                    nk.button(block.label, open_page)
+                    decorate(index, frame)
+                    return
+                if block.kind == "action" and block.value in VISUAL_ACTIONS:
+
+                    def switch() -> None:
+                        target = frames[block.source]
+                        operation, _ = block.action()
+                        target.set_visibility(
+                            not target.visible
+                            if operation == "toggle"
+                            else operation == "show"
+                        )
+
+                    nk.button(block.label, switch)
+                    decorate(index, frame)
+                    return
+                if block.kind == "container":
+                    frame.classes("canvas-container")
+                    children = self.children(block.uid)
+                    with nk.card(block.label, responsive=True):
+                        if not children:
+                            ui.label(
+                                t("Drop components here", "Перетащите компоненты сюда")
+                            ).classes("canvas-empty")
+                        else:
+                            with nk.grid(int(block.value)):
+                                for child in children:
+                                    draw(child)
+                    decorate(index, frame)
+                    return
+                target_kind = self.blocks[block.source - 1].kind if block.source else ""
+                if block.linked_uid:
+                    assert links and block.binding and page_data is not None
+                    owner, table = links[block.linked_uid]
+                    linked = RecordsTable(
+                        table.uid,
+                        table.value,
+                        [block.binding],
+                        previous=page_data.get(owner.path, {}).get(table.uid),
+                        parent=table.parent_spec(links),
+                        catalog=table.catalog_spec(links),
+                        price=table.price,
+                        cost=table.cost,
+                        stock=table.stock,
+                    )
+                    linked.linked_chart(
+                        block.binding,
+                        title=block.label,
+                        source=f"{owner.name} / {table.label}",
+                    )
+                else:
+                    block.render(i, controls, charts, tables, target_kind)
+                decorate(i - 1, frame)
+
+        with nk.grid(self.columns) if self.columns > 1 else nullcontext():
+            for root in self.children():
+                draw(root)
+        for i, block in enumerate(self.blocks, 1):
+            if block.when:
+                _bind_visibility(
+                    inputs[block.condition_uid], frames[i], block.when.startswith("on:")
+                )
+            if block.kind == "chart" and block.source and not block.binding:
+                _bind_chart(controls[block.source], charts[i], block.points())
+        return current
+
+
+def _bind_visibility(
+    control: nk.State[str] | nk.State[bool], frame: ui.column, positive: bool
+) -> None:
+    def refresh(value: str | bool) -> None:
+        active = bool(value.strip()) if isinstance(value, str) else value
+        frame.set_visibility(active == positive)
+
+    control.subscribe(refresh)
+
+
+def _bind_chart(
+    control: nk.State[int], chart: nk.State[dict[str, float]], points: dict[str, float]
+) -> None:
+    control.subscribe(
+        lambda percent: chart.set(
+            {k: round(v * percent / 100, 4) for k, v in points.items()}
+        )
+    )
+
+
+def _page_body(draft: Draft, links: dict[str, tuple[Page, Block]]) -> str:
+    blocks = draft.blocks
+    grid = draft.columns > 1 and bool(blocks)
+    lines = [
+        f"data_{i} = Dataset({block.options()!r}, {draft.sums(i)!r}, report={block.report!r})"
+        for i, block in enumerate(blocks, 1)
+        if block.kind == "table"
+    ]
+    linked_vars: dict[str, str] = {}
+
+    def parent_arg(block: Block) -> str:
+        if block.stock:
+            return f", stock={block.stock!r}"
+        args = f", parent={block.parent_spec(links)!r}" if block.parent_uid else ""
+        if block.catalog_uid:
+            args += f", catalog={block.catalog_spec(links)!r}"
+            if block.price:
+                args += f", price={block.price!r}"
+            if block.cost:
+                args += f", cost={block.cost!r}"
+        return args
+
+    for i, block in enumerate(blocks, 1):
+        if block.linked_uid and block.linked_uid not in linked_vars:
+            uid = block.linked_uid
+            table = links[uid][1]
+            sums = [b.binding for b in blocks if b.linked_uid == uid]
+            linked_vars[uid] = f"linked_{i}"
+            lines.append(
+                f"linked_{i} = RecordsTable({uid!r}, {table.value!r}, {sums!r}, path=Path(__file__).with_suffix('.sqlite3'){parent_arg(table)})"
+            )
+        if block.kind == "api":
+            lines.append(
+                f"data_{i} = ApiTable({block.api!r}, {block.options()!r}, {draft.sums(i)!r})"
+            )
+        if block.kind == "sqlite":
+            lines.append(
+                f"data_{i} = RecordsTable({block.uid!r}, {block.value!r}, {draft.sums(i)!r}, path=Path(__file__).with_suffix('.sqlite3'){parent_arg(block)})"
+            )
+    if grid:
+        lines.append(f"with nk.grid({draft.columns}):")
+    visible = draft.visibility_targets()
+    referenced = {v.condition_uid for v in blocks if v.when}
+    inputs = {b.uid: i for i, b in enumerate(blocks, 1) if b.uid in referenced}
+
+    def emit(index: int, indent: str, in_grid: bool) -> None:
+        i = index + 1
+        block = blocks[index]
+        if i in visible or block.when:
+            lines.append(f"{indent}with {block.style.source()}.frame() as block_{i}:")
+            indent += "    "
+            if not visible.get(i, True):
+                lines.append(f"{indent}block_{i}.set_visibility(False)")
+        elif block.style != BlockStyle():
+            lines.append(f"{indent}with {block.style.source()}.frame():")
+            indent += "    "
+        elif in_grid:
+            lines.append(f"{indent}with nk.column():")
+            indent += "    "
+        if block.kind == "container":
+            lines.append(f"{indent}with nk.card({block.label!r}, responsive=True):")
+            children = draft.children(block.uid)
+            if children:
+                lines.append(f"{indent}    with nk.grid({int(block.value)}):")
+                for child in children:
+                    emit(child, indent + "        ", True)
+            else:
+                lines.append(f"{indent}    pass")
+            return
+        target_kind = blocks[block.source - 1].kind if block.source else ""
+        if block.uid in inputs:
+            lines.append(f"{indent}input_{i} = {block.lines(i)[0]}")
+        elif block.linked_uid:
+            owner, table = links[block.linked_uid]
+            source = f"{owner.name} / {table.label}"
+            lines.append(
+                f"{indent}{linked_vars[block.linked_uid]}.linked_chart({block.binding!r}, title={block.label!r}, source={source!r})"
+            )
+        else:
+            lines.extend(
+                indent + line
+                for line in block.lines(i, target_kind, language=draft.language)
+            )
+
+    for root in draft.children():
+        emit(root, "    " if grid else "", grid)
+    for i, block in enumerate(blocks, 1):
+        if block.when:
+            source = inputs[block.condition_uid]
+            expression = (
+                "bool(value.strip())"
+                if blocks[source - 1].kind == "text_input"
+                else "value"
+            )
+            if block.when.startswith("off:"):
+                expression = "not " + expression
+            lines.append(
+                f"input_{source}.subscribe(lambda value: block_{i}.set_visibility({expression}))"
+            )
+        if block.kind == "chart" and block.source and not block.binding:
+            lines.extend(
+                [
+                    f"def scale_{i}(percent):",
+                    f"    chart_{i}.set({{k: round(v * percent / 100, 4) for k, v in points_{i}.items()}})",
+                    f"value_{block.source}.subscribe(scale_{i})",
+                ]
+            )
+    return "\n".join(f"    {line}" for line in lines or ["pass"])
+
+
+def python_source(draft: Draft) -> str:
+    links = draft.links()
+    screens = draft.screens()
+    title = next(
+        (b.label for b in draft.blocks if b.kind in ("title", "pixel_banner")), "My app"
+    )
+    grid = any(p.columns > 1 and p.blocks for p in screens)
+    imports = ""
+    if any(b.kind == "sqlite" for p in screens for b in p.blocks):
+        imports += (
+            "\nfrom pathlib import Path\nfrom neskit.records_table import RecordsTable"
+        )
+    if any(b.kind == "api" for p in screens for b in p.blocks):
+        imports += "\nfrom neskit.api_table import ApiSource, ApiTable"
+    if any(b.kind in TABLES for p in screens for b in p.blocks):
+        imports += "\nfrom neskit.dataset import Dataset, Report, Sum"
+    if any(
+        b.when
+        or b.style != BlockStyle()
+        or (b.kind == "action" and b.value in VISUAL_ACTIONS)
+        for p in screens
+        for b in p.blocks
+    ):
+        imports += "\nfrom neskit.block_style import BlockStyle"
+    routes = []
+    for i, page in enumerate(screens):
+        decorator = (
+            f"@app.page({page.path!r}, label={page.name!r})"
+            if draft.pages
+            else '@app.page("/")'
+        )
+        name = f"page_{i}" if i else "home"
+        routes.append(
+            f"{decorator}\ndef {name}():\n{_page_body(draft.screen(i), links)}"
+        )
+    body = "\n\n\n".join(routes)
+    theme = replace(PRESETS[draft.theme], width=1120 if grid else 760)
+    language = ', language="ru"' if draft.language == "ru" else ""
+    return f"""import neskit as nk{imports}
+
+app = nk.App({title!r}, theme=nk.{theme!r}{language})
+
+
+{body}
+
+
+if __name__ == "__main__":
+    app.run()
+"""
+
+
+def _items(draft: Draft) -> list[dict]:
+    items = []
+    default_style = BlockStyle()
+    for block in draft.blocks:
+        item = asdict(block)
+        if not block.when:
+            item.pop("when")
+        if not block.container_uid:
+            item.pop("container_uid")
+        if not block.cost:
+            item.pop("cost")
+        if not block.price:
+            item.pop("price")
+        if not block.catalog_uid:
+            item.pop("catalog_uid")
+        if not block.stock:
+            item.pop("stock")
+        if not block.parent_uid:
+            item.pop("parent_uid")
+        if not block.linked_uid:
+            item.pop("linked_uid")
+        if block.kind != "api":
+            item.pop("api")
+        if block.style == default_style:
+            item.pop("style")
+        elif block.style.motion == "none":
+            item["style"].pop("motion")
+            item["style"].pop("duration")
+        if "style" in item:
+            for key in DESIGN_KEYS:
+                if item["style"][key] == getattr(default_style, key):
+                    item["style"].pop(key)
+        item["source"] = draft.blocks[block.source - 1].uid if block.source else None
+        items.append(item)
+    return items
+
+
+def serialize(draft: Draft) -> str:
+    draft.links()
+    return json.dumps(
+        {
+            "format": FORMAT,
+            "language": draft.language,
+            "columns": draft.columns,
+            "theme": draft.theme,
+            "blocks": _items(draft),
+            "home": draft.home,
+            "pages": [
+                {
+                    "name": p.name,
+                    "path": p.path,
+                    "columns": p.columns,
+                    "blocks": _items(draft.screen(i)),
+                }
+                for i, p in enumerate(draft.pages, 1)
+            ],
+        },
+        ensure_ascii=False,
+    )
+
+
+def restore(raw: str) -> Draft:
+    if len(raw.encode()) > 32768:
+        raise ValueError("Draft exceeds 32 KiB")
+    try:
+        data = json.loads(raw)
+        items = data["blocks"]
+        version = {f"neskit/{i}": i for i in range(1, VERSION + 1)}[data["format"]]
+        if not isinstance(items, list) or len(items) > LIMIT:
+            raise ValueError
+
+        def decode(items: list) -> tuple[Block, ...]:
+            if not isinstance(items, list) or len(items) > LIMIT:
+                raise ValueError
+            if not all(isinstance(item, dict) for item in items):
+                raise ValueError
+            if version < 22 and any("when" in item for item in items):
+                raise ValueError
+            if version < 21 and any(
+                item.get("kind") == "action"
+                and (
+                    str(item.get("value", "")).startswith("page:")
+                    or item.get("value") in VISUAL_ACTIONS
+                )
+                for item in items
+            ):
+                raise ValueError
+            if version < 20 and any(
+                "container_uid" in item or item.get("kind") == "container"
+                for item in items
+            ):
+                raise ValueError
+            if version < 19 and any(
+                set(DESIGN_KEYS).intersection(item.get("style", {})) for item in items
+            ):
+                raise ValueError
+            if version < 18 and any("cost" in item for item in items):
+                raise ValueError
+            if version < 17 and any("price" in item for item in items):
+                raise ValueError
+            if version < 16 and any("catalog_uid" in item for item in items):
+                raise ValueError
+            if version < 15 and any("stock" in item for item in items):
+                raise ValueError
+            if version < 14 and any("parent_uid" in item for item in items):
+                raise ValueError
+            if version < 12 and any("linked_uid" in item for item in items):
+                raise ValueError
+            if version < 11 and any(
+                item["kind"] in ("pixel_banner", "animated_metric") for item in items
+            ):
+                raise ValueError
+            if version < 10 and any(
+                {"motion", "duration"}.intersection(item.get("style", {}))
+                for item in items
+            ):
+                raise ValueError
+            if version < 9 and any(
+                item["kind"] == "api" or "api" in item for item in items
+            ):
+                raise ValueError
+            if version < 8 and any(item["kind"] == "action" for item in items):
+                raise ValueError
+            if version < 3:
+                return tuple(Block(**item) for item in items)
+            positions = {item["uid"]: i for i, item in enumerate(items, 1)}
+            for item in items:
+                item["source"] = (
+                    positions[item["source"]] if item.get("source") is not None else 0
+                )
+                if item.get("binding") is not None:
+                    item["binding"] = Sum(**item["binding"])
+                if item.get("report") is not None:
+                    item["report"] = Report(**item["report"])
+                if "style" in item:
+                    item["style"] = BlockStyle(**item["style"])
+                if "api" in item:
+                    item["api"] = ApiSource(**item["api"])
+            return tuple(Block(**item) for item in items)
+
+        pages = data.get("pages", [])
+        if (
+            not isinstance(pages, list)
+            or len(pages) >= PAGE_LIMIT
+            or (pages and version < 6)
+        ):
+            raise ValueError
+        project = Draft(
+            decode(items),
+            data.get("columns", 1),
+            data.get("theme", "Monochrome"),
+            tuple(
+                Page(p["name"], p["path"], decode(p["blocks"]), p.get("columns", 1))
+                for p in pages
+            ),
+            data.get("home", "Home"),
+            data.get("language", "en") if version >= 13 else "en",
+        )
+        project.links()
+        return project
+    except (ValueError, KeyError, TypeError, RecursionError) as exc:
+        raise ValueError("Invalid Neskit draft") from exc
+
+
+def motion_draft() -> Draft:
+    return Draft(
+        (
+            Block("pixel_banner", "Studio pulse", "#1745df"),
+            Block(
+                "animated_metric",
+                "Orders",
+                "40",
+                style=BlockStyle(
+                    motion="rise", padding=20, background="#edf1ff", color="#182448"
+                ),
+            ),
+            Block("action", "Add 10 orders", "add:10", source=2),
+            Block("action", "Reset orders", "reset", source=2),
+            Block(
+                "chart",
+                "Projected hours",
+                "Design:80, Research:60, Delivery:120",
+                source=2,
+            ),
+            Block(
+                "chart",
+                "Estimated cost (USD)",
+                "Design:4000, Research:3600, Delivery:4800",
+                source=2,
+            ),
+        ),
+        columns=2,
+    )
+
+
+def api_draft() -> Draft:
+    return Draft(
+        (
+            Block("api", "Regional sales", "Region, Units", uid="sales"),
+            Block(
+                "chart",
+                "Units by region",
+                source=1,
+                binding=Sum("Region", "Units"),
+                uid="regions",
+            ),
+        ),
+        columns=2,
+    )
+
+
+def actions_draft() -> Draft:
+    return Draft(
+        (
+            Block("title", "Sales plan", uid="plan"),
+            Block("slider", "Target", "60", uid="target"),
+            Block("action", "Add 10", "add:10", source=2, uid="raise"),
+            Block("action", "Subtract 10", "subtract:10", source=2, uid="lower"),
+            Block("action", "Full plan", "set:100", source=2, uid="full"),
+            Block("action", "Reset plan", "reset", source=2, uid="reset"),
+            Block(
+                "chart",
+                "Forecast",
+                "East:200, West:160, North:120, South:240",
+                source=2,
+                uid="forecast",
+            ),
+        ),
+        columns=2,
+    )
+
+
+def orders_draft() -> Draft:
+    return Draft(
+        (
+            Block("title", "Order book"),
+            Block(
+                "sqlite",
+                "Orders",
+                "Customer:text,Region:text,Units:integer,Amount:decimal,Due:date,Paid:boolean",
+            ),
+            Block(
+                "chart",
+                "Sales by region",
+                source=2,
+                binding=Sum("Region", "Amount", True),
+            ),
+        ),
+        theme="Ocean",
+    )
+
+
+def finance_draft() -> Draft:
+    return Draft(
+        (
+            Block("title", "Cash flow", uid="heading"),
+            Block(
+                "chart",
+                "Cash flow by category",
+                source=3,
+                binding=Sum("Category", "USD"),
+                uid="bars",
+            ),
+            Block(
+                "table",
+                "Transactions",
+                "Date, Category, Flow, USD, Note",
+                uid="ledger",
+                report=Report("Category", "Date", "USD", "Flow", sample=True),
+            ),
+        ),
+        theme="Ocean",
+    )
+
+
+def builder(
+    save: Callable[[str, Draft], None] | None = None,
+    *,
+    project_history: "History | None" = None,
+    revision: "Revision | None" = None,
+) -> None:
+    from .layouts import LAYOUTS, local_example
+
+    example = ui.context.client.request.query_params.get("example", "")
+    guided = not revision and example == "first-app"
+    if revision:
+        project = revision.draft
+    elif guided:
+        project = local_example(
+            Draft(
+                (
+                    Block(
+                        "title",
+                        t("My reading tracker", "Мой дневник чтения"),
+                        uid="heading",
+                    ),
+                    Block(
+                        "counter",
+                        t("Pages read", "Прочитано страниц"),
+                        "0",
+                        uid="reading",
+                    ),
+                )
+            )
+        )
+    elif example == "blank":
+        project = local_example(Draft(()))
+    elif example in LAYOUTS:
+        project = local_example(LAYOUTS[example].build())
+    else:
+        project = local_example(
+            Draft(
+                (
+                    Block("title", "Release planner"),
+                    Block("text", "Set the scope for the next release."),
+                    Block("select", "Priority", "Normal, High, Urgent"),
+                    Block("progress", "Capacity", "65"),
+                    Block("checkbox", "Ready for review", "Off"),
+                )
+            )
+        )
+    active = 0
+    draft = project.screen(active)
+    blocks = draft.blocks
+    page_data: dict[str, dict[str, Dataset]] = {}
+    datasets: dict[str, Dataset] = {}
+    changing = False
+    undo: list[tuple[Draft, int]] = []
+    redo: list[tuple[Draft, int]] = []
+    saved = project
+    # Dialogs must outlive the outline rows replaced by refresh().
+    dialog_host = ui.context.slot
+    autosave: ui.switch | None = None
+    ui.add_css(files("neskit").joinpath("builder.css").read_text(encoding="utf-8"))
+
+    def persist() -> None:
+        nonlocal revision, saved
+        if not project_history or not revision:
+            return
+        from .revisions import Changed
+
+        try:
+            revision = project_history.save(revision, project)
+        except Changed as exc:
+            if autosave:
+                autosave.set_value(False)
+            compare(str(exc))
+        except (ValueError, OSError) as exc:
+            ui.notify(str(exc), type="negative")
+        else:
+            saved = project
+            status.set_text(f"{t('Saved')} · v{revision.number}")
+
+    def compare(warning: str = "") -> None:
+        if not project_history or not revision:
+            return
+        store = project_history
+        try:
+            versions = store.versions()
+            delta = store.diff(project)
+        except (OSError, ValueError) as exc:
+            ui.notify(str(exc), type="negative")
+            return
+        with (
+            dialog_host,
+            ui.dialog() as dialog,
+            ui.card().classes("ok-card w-full max-w-3xl"),
+        ):
+            ui.label(t("Version history", "История версий")).classes("text-2xl")
+            if warning:
+                ui.label(warning).classes("text-negative").props('role="alert"')
+            version = (
+                ui.select(
+                    {0: t("Current preview", "Текущий макет"), **versions},
+                    label=t("Compare with app.py", "Сравнить с app.py"),
+                    value=0,
+                )
+                .props("outlined")
+                .classes("w-full")
+            )
+            diff = (
+                ui.label()
+                .classes("w-full ok-soft p-3")
+                .style(
+                    "font:14px/1.6 monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:42vh;overflow:auto"
+                )
+            )
+            diff.set_text(delta or t("No code changes.", "Код не изменился."))
+
+            def choose() -> None:
+                try:
+                    choice = (
+                        store.get(version.value).draft if version.value else project
+                    )
+                    diff.set_text(
+                        store.diff(choice) or t("No code changes.", "Код не изменился.")
+                    )
+                    restore_button.set_enabled(bool(version.value))
+                except (OSError, ValueError) as exc:
+                    diff.set_text(str(exc))
+                    restore_button.disable()
+
+            def checkout() -> None:
+                try:
+                    choice = store.get(version.value).draft
+                except (OSError, ValueError) as exc:
+                    ui.notify(str(exc), type="negative")
+                    return
+                if autosave:
+                    autosave.set_value(False)
+                load_project(choice)
+                dialog.close()
+                ui.notify(
+                    t(
+                        "Restored in preview. Save changes to create a revision.",
+                        "Версия открыта для просмотра. Сохраните изменения, чтобы создать новую версию.",
+                    )
+                )
+
+            def copy() -> None:
+                dialog.close()
+                creator.open()
+
+            with ui.row():
+                restore_button = ui.button(
+                    t("Restore in preview", "Открыть в предпросмотре"),
+                    on_click=checkout,
+                ).props("no-caps")
+                restore_button.disable()
+                ui.button(t("Save a copy"), on_click=copy).props("outline no-caps")
+                ui.button(t("Close"), on_click=dialog.close).props("flat no-caps")
+            version.on_value_change(choose)
+        dialog.on("hide", dialog.delete)
+        dialog.open()
+
+    def show(new: Draft, index: int, *, reset: bool = False) -> None:
+        nonlocal project, active, draft, blocks, datasets
+        old_path = project.screens()[active].path
+        path = new.screens()[index].path
+        if reset:
+            page_data.clear()
+        else:
+            page_data[old_path] = datasets
+            paths = {p.path for p in new.screens()}
+            if len(project.pages) == len(new.pages):
+                for before, after in zip(project.pages, new.pages, strict=True):
+                    if before.path not in paths and before.blocks == after.blocks:
+                        page_data[after.path] = page_data.get(before.path, {})
+            for removed in page_data.keys() - paths:
+                del page_data[removed]
+        if (
+            reset
+            or old_path != path
+            or [(p.name, p.path) for p in project.screens()]
+            != [(p.name, p.path) for p in new.screens()]
+        ):
+            canvas.frames.clear()
+            canvas.selected = ""
+        datasets = page_data.get(path, {})
+        project, active = new, index
+        draft = project.screen(active)
+        blocks = draft.blocks
+        # Refresh replaces the initiating page button and its parent slot.
+        with dialog_host:
+            refresh()
+
+    def change(new: Draft, index: int, *, reset: bool = False) -> bool:
+        try:
+            raw = serialize(new)
+        except ValueError as exc:
+            ui.notify(t(str(exc)), type="negative")
+            return False
+        if len(raw.encode()) > 32768:
+            ui.notify("Draft exceeds 32 KiB", type="negative")
+            return False
+        if new != project:
+            undo.append((project, active))
+            del undo[:-40]
+            redo.clear()
+        show(new, index, reset=reset)
+        return True
+
+    def update(new: Draft) -> None:
+        if new != draft:
+            change(project.with_screen(active, new), active)
+
+    def load_project(new: Draft) -> None:
+        change(new, 0, reset=True)
+
+    def history(src: list[tuple[Draft, int]], dst: list[tuple[Draft, int]]) -> None:
+        if src:
+            dst.append((project, active))
+            show(*src.pop())
+
+    def condition_options(index: int | None) -> dict[str, str]:
+        options = {"": t("Always", "Всегда")}
+        for j, control in enumerate(blocks, 1):
+            if control.kind not in CONDITION_INPUTS or j - 1 == index:
+                continue
+            text_input = control.kind == "text_input"
+            yes = t("filled", "заполнено") if text_input else t("on", "включено")
+            no = t("empty", "пусто") if text_input else t("off", "выключено")
+            options["on:" + control.uid] = f"{j} · {control.label} — {yes}"
+            options["off:" + control.uid] = f"{j} · {control.label} — {no}"
+        return options
+
+    def edit(
+        kind: str,
+        index: int | None = None,
+        at: int | None = None,
+        container_uid: str = "",
+    ) -> None:
+        if index is None and len(blocks) >= LIMIT:
+            ui.notify(f"Use up to {LIMIT} components", type="negative")
+            return
+        display, label, value, setting = TOOLS[kind]
+        display, label, setting = t(display), t(label), t(setting)
+        targets = {
+            j: f"{j} · {b.label}" for j, b in enumerate(blocks, 1) if b.kind in SOURCES
+        }
+        destinations = {
+            p.path: p.name for n, p in enumerate(project.screens()) if n != active
+        }
+        visual_targets = {
+            j: f"{j} · {b.label}" for j, b in enumerate(blocks, 1) if j - 1 != index
+        }
+        if kind == "action" and not visual_targets and not destinations:
+            ui.notify(
+                t(
+                    "Add a block or a second page first.",
+                    "Сначала добавьте блок или вторую страницу.",
+                ),
+                type="warning",
+            )
+            return
+        if index is not None:
+            label, value = blocks[index].label, blocks[index].value
+        with (
+            dialog_host,
+            ui.dialog().classes("builder-inspector") as dialog,
+            ui.card().classes("ok-card w-full max-w-lg"),
+        ):
+            ui.label(display).classes("text-2xl")
+            caption = (
+                ui.input(t("Label", "Подпись"), value=label)
+                .props("outlined maxlength=160")
+                .classes("w-full")
+            )
+            field: ui.select | ui.input | None = None
+            placement = None
+            containers = {
+                b.uid: f"{j} · {b.label}"
+                for j, b in enumerate(blocks, 1)
+                if b.kind == "container"
+            }
+            if containers and kind != "container":
+                placement = (
+                    ui.select(
+                        {"": t("Page", "Страница"), **containers},
+                        label=t("Place in", "Разместить в"),
+                        value=blocks[index].container_uid
+                        if index is not None
+                        else container_uid,
+                    )
+                    .classes("w-full")
+                    .props("outlined")
+                )
+            operation: ui.select | None = None
+            destination: ui.select | None = None
+            initially_hidden: ui.checkbox | None = None
+            link: ui.select | None = None
+            schema = schema_editor(value) if kind == "sqlite" else None
+            parent_choice = None
+            catalog_choice = None
+            price_field = None
+            cost_field = None
+            stock_field = None
+            if schema:
+                stock_field = (
+                    ui.input(
+                        t("Balance field (optional)", "Поле остатка (необязательно)"),
+                        value=blocks[index].stock if index is not None else "",
+                    )
+                    .classes("w-full")
+                    .props("outlined dense maxlength=32")
+                )
+                ui.label(
+                    t(
+                        "Enter an integer field name to enable receipts and sales. This opens a separate collection starting at zero.",
+                        "Введите имя целочисленного поля для поступлений и продаж. Откроется отдельная коллекция с нулевыми остатками.",
+                    )
+                ).classes("ok-muted text-sm")
+                choices = {
+                    b.uid: f"{p.name} / {b.label}"
+                    for n, p in enumerate(project.screens())
+                    if n != active
+                    for b in p.blocks
+                    if b.kind == "sqlite" and not b.parent_uid
+                }
+                if choices:
+                    parent_choice = (
+                        ui.select(
+                            choices,
+                            label=t("Parent table", "Родительская таблица"),
+                            value=(blocks[index].parent_uid or None)
+                            if index is not None
+                            else None,
+                        )
+                        .props("outlined dense clearable")
+                        .classes("w-full")
+                    )
+                    ui.label(
+                        t(
+                            "Uses the first field as the label. Changing the link or parent schema opens a separate collection.",
+                            "Подпись берётся из первого поля. При смене связи или схемы справочника открывается отдельная коллекция.",
+                        )
+                    ).classes("ok-muted text-sm")
+                catalogs = {
+                    b.uid: choices[b.uid]
+                    for p in project.screens()
+                    for b in p.blocks
+                    if b.stock and b.uid in choices
+                }
+                if catalogs:
+                    price_field = (
+                        ui.input(
+                            t(
+                                "Product price field (multi-item orders)",
+                                "Поле цены товара (заказ с несколькими позициями)",
+                            ),
+                            value=blocks[index].price if index is not None else "",
+                        )
+                        .classes("w-full")
+                        .props("outlined dense maxlength=32")
+                    )
+                    cost_field = (
+                        ui.input(
+                            t(
+                                "Unit cost field (optional)",
+                                "Поле себестоимости (необязательно)",
+                            ),
+                            value=blocks[index].cost if index is not None else "",
+                        )
+                        .classes("w-full")
+                        .props("outlined dense maxlength=32")
+                    )
+                    catalog_choice = (
+                        ui.select(
+                            catalogs,
+                            label=t("Deduct from stock", "Списывать со склада"),
+                            value=(blocks[index].catalog_uid or None)
+                            if index is not None
+                            else None,
+                        )
+                        .props("outlined dense clearable")
+                        .classes("w-full")
+                    )
+                    ui.label(
+                        t(
+                            "Choose customers as the parent and use one integer field for quantity. Posting creates a read-only order.",
+                            "Выберите клиентов как родительскую таблицу и оставьте одно целочисленное поле количества. Оформленный заказ нельзя изменить.",
+                        )
+                    ).classes("ok-muted text-sm")
+            api_name: ui.input | None = None
+            api_path: ui.input | None = None
+            if kind == "api":
+                config = blocks[index].api if index is not None else ApiSource()
+                api_name = (
+                    ui.input(t("Source name", "Название источника"), value=config.name)
+                    .props("outlined maxlength=32")
+                    .classes("w-full")
+                )
+                ui.label(
+                    "Use DEMO offline or a server source such as SALES (NESKIT_API_SALES_URL)."
+                ).classes("ok-muted")
+                api_path = (
+                    ui.input(
+                        "Array path",
+                        value=config.path,
+                        placeholder="Blank for a list, or data.items",
+                    )
+                    .props("outlined maxlength=120")
+                    .classes("w-full")
+                )
+            if kind == "action":
+                op, _, amount = value.partition(":")
+                options = {k: t(v) for k, v in ACTIONS.items()} if targets else {}
+                if visual_targets:
+                    options.update({k: t(v) for k, v in VISIBILITY.items()})
+                if destinations:
+                    options["page"] = t("Open page", "Перейти на страницу")
+                if index is None and not targets:
+                    op = "toggle" if visual_targets else "page"
+                    caption.set_value(options[op])
+                operation = (
+                    ui.select(options, label=t("On click", "При нажатии"), value=op)
+                    .props("outlined")
+                    .classes("w-full")
+                )
+                initial = blocks[index].source if index is not None else None
+                available = visual_targets if op in VISIBILITY else targets
+                link = (
+                    ui.select(
+                        available,
+                        label=t("Target block", "Целевой блок"),
+                        value=initial
+                        if initial in available
+                        else next(iter(available), None),
+                    )
+                    .props("outlined")
+                    .classes("w-full")
+                )
+                destination = (
+                    ui.select(
+                        destinations,
+                        label=t("Destination page", "Страница назначения"),
+                        value=amount
+                        if op == "page" and amount in destinations
+                        else next(iter(destinations), None),
+                    )
+                    .props("outlined")
+                    .classes("w-full")
+                )
+                field = (
+                    ui.input(setting, value=amount if amount.isdecimal() else "10")
+                    .props("outlined inputmode=numeric maxlength=4")
+                    .classes("w-full")
+                )
+                initially_hidden = ui.checkbox(
+                    t("Start with target hidden", "Скрыть блок при открытии"),
+                    value=amount == "hidden",
+                )
+                numeric_hint = ui.label(
+                    t(
+                        "Percentages stay within 0–100. Reset restores the initial value.",
+                        "Проценты ограничены диапазоном 0–100. Сброс возвращает исходное значение.",
+                    )
+                ).classes("ok-muted")
+
+                def configure_action() -> None:
+                    assert (
+                        operation
+                        and link
+                        and destination
+                        and field
+                        and initially_hidden
+                    )
+                    mode = operation.value
+                    current = visual_targets if mode in VISIBILITY else targets
+                    if mode != "page":
+                        link.set_options(
+                            current,
+                            value=link.value
+                            if link.value in current
+                            else next(iter(current), None),
+                        )
+                    link.set_visibility(mode != "page")
+                    destination.set_visibility(mode == "page")
+                    initially_hidden.set_visibility(mode in ("show", "toggle"))
+                    field.set_visibility(mode in ("add", "subtract", "set"))
+                    numeric_hint.set_visibility(mode in ACTIONS)
+                    if index is None and caption.value in (
+                        t("Add 10"),
+                        *options.values(),
+                    ):
+                        caption.set_value(
+                            t("Add 10") if mode == "add" else options[mode]
+                        )
+
+                operation.on_value_change(configure_action)
+                configure_action()
+            elif kind == "container":
+                field = (
+                    ui.select(["1", "2", "3"], value=value, label=setting)
+                    .classes("w-full")
+                    .props("outlined")
+                )
+                ui.label(
+                    t(
+                        "Drag components into this card or choose it under Place in. Removing the card keeps its contents on the page.",
+                        "Перетащите блоки в карточку или выберите её в поле «Разместить в». При удалении карточки блоки останутся на странице.",
+                    )
+                ).classes("ok-muted")
+            elif kind in ("checkbox", "switch"):
+                field = (
+                    ui.select(
+                        {"On": t("On", "Вкл."), "Off": t("Off", "Выкл.")},
+                        label=setting,
+                        value=value,
+                    )
+                    .props("outlined")
+                    .classes("w-full")
+                )
+            elif setting and not schema:
+                field = (
+                    ui.input(setting, value=value)
+                    .props("outlined maxlength=160")
+                    .classes("w-full")
+                )
+            report_enabled: ui.checkbox | None = None
+            report_fields: list[ui.select] = []
+            sample: ui.checkbox | None = None
+            if kind == "table" and isinstance(field, ui.input):
+                current_report = blocks[index].report if index is not None else None
+                report_enabled = ui.checkbox(
+                    t("Shared filters & KPIs", "Общие фильтры и показатели"),
+                    value=current_report is not None,
+                )
+                with (
+                    ui.column()
+                    .classes("w-full gap-3")
+                    .bind_visibility_from(report_enabled, "value")
+                ):
+                    ui.label(
+                        "Search and row count are always included. Choose optional columns below."
+                    ).classes("ok-muted text-sm")
+                    names = list(
+                        dict.fromkeys(
+                            s.strip() for s in field.value.split(",") if s.strip()
+                        )
+                    )
+                    for attr, title, defaults in [
+                        ("category", "Category filter", ["Category", "Region"]),
+                        ("day", "Date filter", ["Date"]),
+                        ("amount", "Sum column", ["USD", "Units", "Amount"]),
+                        ("flow", "USD flow column", ["Flow"]),
+                    ]:
+                        default = next((k for k in defaults if k in names), None)
+                        chosen = (
+                            (getattr(current_report, attr) or None)
+                            if current_report
+                            else default
+                        )
+                        report_fields.append(
+                            ui.select(names, label=title, value=chosen)
+                            .props("outlined dense clearable")
+                            .classes("w-full")
+                        )
+                    ui.label(
+                        "Flow must contain Income or Expense. Leave it empty for a regular sum."
+                    ).classes("ok-muted text-sm")
+                    sample = ui.checkbox(
+                        "Start with the sample USD ledger",
+                        value=bool(current_report and current_report.sample),
+                    )
+
+                def columns_changed(event: events.ValueChangeEventArguments) -> None:
+                    options = list(
+                        dict.fromkeys(
+                            s.strip() for s in event.value.split(",") if s.strip()
+                        )
+                    )
+                    for control in report_fields:
+                        control.set_options(
+                            options,
+                            value=control.value if control.value in options else None,
+                        )
+
+                field.on_value_change(columns_changed)
+            table_source: ui.select | None = None
+            group: ui.select | None = None
+            measure: ui.select | None = None
+            top: ui.checkbox | None = None
+            remote: dict[int, tuple[Page, Block]] = {}
+            if kind == "chart":
+                existing = blocks[index] if index is not None else None
+                binding = existing.binding if existing else None
+                tables = {
+                    j: f"{j} · {b.label}"
+                    for j, b in enumerate(blocks, 1)
+                    if b.kind in TABLES and len(b.options()) >= 2
+                }
+                selected = existing.source if existing and binding else 0
+                for page_index, page in enumerate(project.screens()):
+                    if page_index == active:
+                        continue
+                    for position, table in enumerate(page.blocks, 1):
+                        if table.kind != "sqlite" or len(table.options()) < 2:
+                            continue
+                        key = LIMIT + len(remote) + 1
+                        remote[key] = (page, table)
+                        tables[key] = f"{page.name} / {position} · {table.label}"
+                        if existing and existing.linked_uid == table.uid:
+                            selected = key
+                if tables:
+                    table_source = (
+                        ui.select(
+                            {0: t("Manual points", "Ввести вручную"), **tables},
+                            label=t("Data source", "Источник данных"),
+                            value=selected,
+                        )
+                        .props("outlined")
+                        .classes("w-full")
+                    )
+                    with ui.column().classes("w-full gap-2") as binding_fields:
+                        linked_hint = ui.label(
+                            "Linked page · Reads the latest 500 records when opened or refreshed."
+                        ).classes("ok-muted")
+                        group = (
+                            ui.select([], label=t("Group by", "Группировать по"))
+                            .props("outlined")
+                            .classes("w-full")
+                        )
+                        measure = (
+                            ui.select([], label=t("Sum column", "Столбец для суммы"))
+                            .props("outlined")
+                            .classes("w-full")
+                        )
+                        top = ui.checkbox(
+                            t(
+                                "Show Top 100 if needed",
+                                "Показать 100 крупнейших категорий",
+                            ),
+                            value=binding.top if binding else False,
+                        )
+                sources = {0: t("Fixed values", "Фиксированные значения"), **targets}
+                link = (
+                    ui.select(
+                        sources,
+                        value=existing.source if existing and not binding else 0,
+                        label=t("Scale by (%)", "Масштаб (%)"),
+                    )
+                    .props("outlined")
+                    .classes("w-full")
+                )
+                hint = ui.label(
+                    t(
+                        "Use a slider, progress control or counter as a percentage of every bar.",
+                        "Используйте ползунок, индикатор прогресса или счётчик для изменения масштаба диаграммы.",
+                    )
+                ).classes("ok-muted")
+                if table_source:
+
+                    def choose_source() -> None:
+                        assert (
+                            table_source
+                            and group
+                            and measure
+                            and field
+                            and link
+                            and top
+                        )
+                        num = table_source.value
+                        linked_hint.set_visibility(num in remote)
+                        binding_fields.set_visibility(bool(num))
+                        for control in (field, link, hint):
+                            control.set_visibility(not num)
+                        if num:
+                            source_block = (
+                                remote[num][1] if num in remote else blocks[num - 1]
+                            )
+                            names = source_block.options()
+                            measures = names
+                            top.set_enabled(source_block.kind != "sqlite")
+                            if source_block.kind == "sqlite":
+                                types = fields(source_block.value)
+                                names = [k for k, v in types.items() if v != "boolean"]
+                                measures = [
+                                    k
+                                    for k, v in types.items()
+                                    if v in ("integer", "decimal")
+                                ]
+                                top.set_value(True)
+                            saved = binding if selected == num else None
+                            default = next(
+                                (k for k in names if k not in measures),
+                                next(iter(names), None),
+                            )
+                            group.set_options(
+                                names, value=saved.group if saved else default
+                            )
+                            measure.set_options(
+                                measures,
+                                value=saved.value
+                                if saved
+                                else next((k for k in measures if k != default), None),
+                            )
+
+                    table_source.on_value_change(choose_source)
+                    choose_source()
+                else:
+                    ui.label(
+                        "Add a Data table, API table or SQLite table with at least two columns."
+                    ).classes("ok-muted")
+            conditions = condition_options(index)
+            condition = None
+            if len(conditions) > 1:
+                condition = (
+                    ui.select(
+                        conditions,
+                        label=t("Show when", "Показывать, когда"),
+                        value=blocks[index].when if index is not None else "",
+                    )
+                    .props("outlined")
+                    .classes("w-full")
+                )
+            error = ui.label().classes("text-negative")
+
+            def apply() -> None:
+                try:
+                    source = table_source.value if table_source else 0
+                    linked_uid = ""
+                    spec = None
+                    if source and group and measure and top:
+                        if not group.value or not measure.value:
+                            raise ValueError("Choose a category and a numeric field")
+                        if group.value == measure.value:
+                            raise ValueError(
+                                "Choose different columns for category and sum"
+                            )
+                        spec = Sum(group.value, measure.value, top.value)
+                        if source in remote:
+                            owner, table = remote[source]
+                            linked_uid = table.uid
+                            current = page_data.get(owner.path, {}).get(linked_uid)
+                        else:
+                            current = datasets.get(blocks[source - 1].uid)
+                        if current and current.rows.get():
+                            aggregate(current.rows.get(), spec)
+                    report = None
+                    if report_enabled and report_enabled.value and sample:
+                        category, day, amount, flow = [
+                            choice.value or "" for choice in report_fields
+                        ]
+                        report = Report(
+                            category, day, amount, flow, sample=sample.value
+                        )
+                    setting_value = schema() if schema else field.value if field else ""
+                    if operation:
+                        mode = operation.value
+                        if mode == "page":
+                            if not destination or destination.value not in destinations:
+                                raise ValueError("Choose a project page.")
+                            setting_value = f"page:{destination.value}"
+                        elif mode in VISIBILITY:
+                            setting_value = mode + (
+                                ":hidden"
+                                if mode != "hide"
+                                and initially_hidden
+                                and initially_hidden.value
+                                else ""
+                            )
+                        else:
+                            setting_value = (
+                                "reset"
+                                if mode == "reset"
+                                else f"{mode}:{setting_value.strip()}"
+                            )
+                    item = Block(
+                        kind,
+                        caption.value.strip(),
+                        setting_value,
+                        0
+                        if linked_uid or (operation and operation.value == "page")
+                        else source or (link.value if link else 0),
+                        spec,
+                        blocks[index].uid if index is not None else uuid4().hex,
+                        report,
+                        blocks[index].style if index is not None else BlockStyle(),
+                        ApiSource(
+                            api_name.value.strip().upper(), api_path.value.strip()
+                        )
+                        if api_name and api_path
+                        else ApiSource(),
+                        linked_uid,
+                        (parent_choice.value or "") if parent_choice else "",
+                        stock_field.value.strip() if stock_field else "",
+                        (catalog_choice.value or "") if catalog_choice else "",
+                        price_field.value.strip() if price_field else "",
+                        cost_field.value.strip() if cost_field else "",
+                        placement.value if placement else "",
+                        condition.value if condition else "",
+                    )
+                    i = len(blocks) if index is None else index
+                    new = replace(draft, blocks=(*blocks[:i], item, *blocks[i + 1 :]))
+                    if at is not None:
+                        new = new.reorder(i, at)
+                    project.with_screen(active, new).links()
+                    if item.kind == "table" and report:
+                        check = Dataset(item.options(), new.sums(i + 1), report=report)
+                        old = datasets.get(item.uid)
+                        if old and old.rows.get():
+                            check.load(old.rows.get())
+                except ValueError as exc:
+                    error.set_text(t(str(exc)))
+                    return
+                update(new)
+                dialog.close()
+
+            with ui.row():
+                ui.button(
+                    t("Add block", "Добавить блок")
+                    if index is None
+                    else t("Apply", "Применить"),
+                    on_click=apply,
+                ).props("no-caps")
+                ui.button(t("Cancel"), on_click=dialog.close).props("flat no-caps")
+        dialog.on("hide", dialog.delete)
+        dialog.open()
+
+    def line(i: int, item: Block) -> None:
+        def drop(event: events.GenericEventArguments) -> None:
+            start = event.args
+            if (
+                i < len(blocks)
+                and blocks[i].uid == item.uid
+                and type(start) is int
+                and 0 <= start < len(blocks)
+            ):
+                moving = blocks[start]
+                if moving.kind == "container" and item.container_uid:
+                    return
+                try:
+                    if item.kind == "container" and moving.kind != "container":
+                        update(
+                            draft.place(start, item.uid).reorder(start, len(blocks) - 1)
+                        )
+                    else:
+                        update(draft.place(start, item.container_uid).reorder(start, i))
+                except ValueError as exc:
+                    ui.notify(t(str(exc)), type="warning")
+
+        with ui.element("div").classes("builder-line") as target:
+            target.props(f'data-block="{item.uid}"')
+            if item.container_uid:
+                target.classes("nested-line")
+            target.on(
+                "dragover",
+                js_handler="e => {e.preventDefault(); e.currentTarget.classList.add('drop-target')}",
+            )
+            target.on(
+                "dragleave",
+                js_handler="e => {if(!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('drop-target')}",
+            )
+            target.on(
+                "drop",
+                drop,
+                js_handler="""e => {
+                e.preventDefault(); e.currentTarget.classList.remove('drop-target');
+                const index = e.dataTransfer.getData('application/x-neskit-block');
+                if (index !== '') emit(Number(index));
+            }""",
+            )
+            ui.icon("drag_indicator", size="21px").classes("handle").props(
+                'draggable="true"'
+            ).on(
+                "dragstart",
+                js_handler=f"""e => {{
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('application/x-neskit-block','{i}');
+                    e.dataTransfer.setData('application/x-neskit-canvas','move:{item.uid}');
+                }}""",
+            )
+            ui.button(item.label, on_click=lambda: edit(item.kind, i)).classes(
+                "edit-block"
+            ).props("flat no-caps").tooltip(f"{t('Edit')} {t(TOOLS[item.kind][0])}")
+            if item.when:
+                ui.icon("visibility").tooltip(
+                    t("Show when", "Показывать, когда")
+                    + ": "
+                    + condition_options(i)[item.when]
+                )
+            if item.destination:
+                ui.icon("link").tooltip(
+                    t("Open page", "Перейти на страницу") + ": " + item.destination
+                )
+            elif item.source:
+                relation = "Target" if item.kind == "action" else "Source"
+                ui.icon("link").tooltip(f"{relation}: {blocks[item.source - 1].label}")
+            elif item.linked_uid:
+                owner, table = project.links()[item.linked_uid]
+                ui.icon("link").tooltip(f"Source: {owner.name} / {table.label}")
+            siblings = draft.children(item.container_uid)
+            pos = siblings.index(i)
+            ui.button(
+                t("Up"), on_click=lambda: update(draft.reorder(i, siblings[pos - 1]))
+            ).props(
+                t(
+                    'flat dense no-caps aria-label="Move up"',
+                    'flat dense no-caps aria-label="Переместить вверх"',
+                )
+            ).classes("move-block").set_enabled(pos > 0)
+            ui.button(
+                t("Down"), on_click=lambda: update(draft.reorder(i, siblings[pos + 1]))
+            ).props(
+                t(
+                    'flat dense no-caps aria-label="Move down"',
+                    'flat dense no-caps aria-label="Переместить вниз"',
+                )
+            ).classes("move-block").set_enabled(pos + 1 < len(siblings))
+            ui.button(
+                icon="delete_outline",
+                on_click=lambda: canvas.remove(i),
+            ).props(
+                t('flat dense aria-label="Remove"', 'flat dense aria-label="Удалить"')
+            )
+
+    with ui.dialog() as loader, ui.card().classes("ok-card w-full max-w-lg"):
+        ui.label(t("Load draft")).classes("text-2xl")
+        ui.context.client.request.state.ok_upload_client = ui.context.client.id
+        pasted: ui.textarea
+        message: ui.label
+        upload: ui.upload
+
+        async def upload_draft(event: events.UploadEventArguments) -> None:
+            try:
+                if event.file.size() > 32768:
+                    raise ValueError("Draft exceeds 32 KiB")
+                raw = (await event.file.read()).decode("utf-8-sig")
+                restore(raw)
+                pasted.set_value(raw)
+                message.set_text("")
+            except ValueError:
+                pasted.set_value("")
+                message.set_text("Invalid Neskit draft")
+            finally:
+                upload.reset()
+
+        upload = (
+            ui.upload(
+                label=t("Upload draft.json", "Загрузить draft.json"),
+                auto_upload=True,
+                max_file_size=32768,
+                on_upload=upload_draft,
+                on_rejected=lambda: message.set_text("Choose a JSON file up to 32 KiB"),
+            )
+            .props('accept=".json" flat bordered')
+            .classes("w-full")
+        )
+        pasted = (
+            ui.textarea(t("Paste draft JSON", "Вставьте JSON макета"))
+            .props("outlined maxlength=32768")
+            .classes("w-full")
+        )
+        message = ui.label().classes("text-negative")
+
+        def load() -> None:
+            try:
+                loaded = restore(pasted.value)
+                load_project(loaded)
+            except ValueError as exc:
+                message.set_text(str(exc))
+                return
+            loader.close()
+            message.set_text("")
+            pasted.set_value("")
+
+        ui.button(t("Restore draft", "Открыть макет"), on_click=load).props("no-caps")
+
+    def assistant() -> None:
+        from .assistant import open_assistant
+
+        original, index = project, active
+
+        def apply(content: Draft) -> bool:
+            if project is not original or active != index:
+                raise ValueError("The page changed. Reopen the assistant.")
+            return change(project.with_screen(index, content), index)
+
+        with dialog_host:
+            open_assistant(draft, apply)
+
+    with ui.row().classes("builder-nav w-full items-center"):
+        ui.button(t("Skip to preview", "Перейти к предпросмотру")).classes(
+            "builder-skip"
+        ).props("no-caps").on(
+            "click",
+            js_handler="() => document.querySelector('.builder-preview').focus()",
+        )
+        ui.label("neskit").classes("builder-wordmark")
+        ui.label("/").classes("ok-muted")
+        ui.link(t("Workspace") if save else "Theme studio", "/")
+        ui.space()
+        ui.button(t("AI assistant", "ИИ-помощник"), on_click=assistant).props(
+            "flat no-caps"
+        ).classes("builder-ai")
+        ui.button(t("Load draft"), on_click=loader.open).props("flat no-caps")
+        ui.button(
+            t("Save draft", "Сохранить макет"),
+            on_click=lambda: ui.download.content(
+                serialize(project).encode(), "draft.json", media_type="application/json"
+            ),
+        ).props("flat no-caps")
+        ui.button(
+            t("Download app.py", "Скачать app.py"),
+            on_click=lambda: ui.download.content(
+                python_source(project).encode(), "app.py", media_type="text/x-python"
+            ),
+        ).props("outline no-caps").classes("builder-download")
+        if save is not None:
+            with ui.dialog() as creator, ui.card().classes("ok-card w-full max-w-lg"):
+                name = (
+                    ui.input(t("Project name"))
+                    .props("outlined maxlength=48 autofocus")
+                    .classes("w-full")
+                )
+
+                def create() -> None:
+                    assert save is not None
+                    try:
+                        save(name.value.strip(), project)
+                    except (ValueError, OSError) as exc:
+                        ui.notify(t(str(exc)), type="negative")
+                        return
+                    creator.close()
+                    ui.navigate.to("/#projects")
+
+                ui.button(t("Save project", "Сохранить проект"), on_click=create).props(
+                    "no-caps"
+                )
+            ui.button(
+                t("Save a copy" if revision else "Create project"),
+                on_click=creator.open,
+            ).props("no-caps")
+    if project_history and revision:
+        from .revisions import bundle
+
+        project_name = project_history.directory.name
+        with ui.row().classes("w-full items-center ok-soft p-3"):
+            ui.label(project_name).classes("text-lg font-medium").style(
+                "overflow-wrap:anywhere"
+            )
+            status = ui.label().classes("ok-muted").props('role="status"')
+            ui.space()
+            autosave = ui.switch(t("Autosave", "Автосохранение")).tooltip(
+                t(
+                    "Save each applied layout change as a revision",
+                    "Сохранять каждое изменение макета как новую версию",
+                )
+            )
+            ui.button(t("History", "История"), on_click=lambda: compare()).props(
+                "flat no-caps"
+            )
+            ui.button(
+                t("Export ZIP", "Экспорт ZIP"),
+                on_click=lambda: ui.download.content(
+                    bundle(project), f"{project_name}.zip", media_type="application/zip"
+                ),
+            ).props("flat no-caps").tooltip(
+                t("Generated app and design only", "Только код и макет приложения")
+            )
+            ui.button(t("Save changes", "Сохранить изменения"), on_click=persist).props(
+                "no-caps"
+            ).tooltip(
+                t(
+                    "Restart a running app to load the new version",
+                    "Перезапустите приложение, чтобы увидеть изменения",
+                )
+            )
+    with ui.row().classes("builder-heading w-full items-center justify-between"):
+        nk.title(t("App builder", "Конструктор приложений"))
+        compact_examples = bool(revision) or example == "blank"
+        if compact_examples:
+
+            def toggle_examples() -> None:
+                examples.set_visibility(not examples.visible)
+                toggle.props(f'aria-expanded="{str(examples.visible).lower()}"')
+
+            toggle = ui.button(
+                t("Examples", "Примеры"), on_click=toggle_examples
+            ).props("outline no-caps aria-expanded=false")
+        with ui.row().classes("gap-2") as examples:
+            if compact_examples:
+                examples.set_visibility(False)
+            ui.button(
+                t("Studio pulse"),
+                icon="grain",
+                on_click=lambda: update(local_example(motion_draft())),
+            ).props("outline no-caps")
+            ui.button(
+                t("API sales"),
+                icon="cloud_download",
+                on_click=lambda: update(local_example(api_draft())),
+            ).props("outline no-caps").tooltip(
+                "Try two offline JSON snapshots. Undo returns to your layout."
+            )
+            ui.button(
+                t("Sales actions"),
+                icon="touch_app",
+                on_click=lambda: update(local_example(actions_draft())),
+            ).props("outline no-caps").tooltip(
+                "Try four buttons connected to a slider and chart. Undo returns to your layout."
+            )
+            ui.button(
+                t("Order book"),
+                icon="storage",
+                on_click=lambda: update(local_example(orders_draft())),
+            ).props("outline no-caps").tooltip(
+                "Try an editable SQLite table and chart. Undo returns to your layout."
+            )
+            ui.button(
+                t("Finance dashboard"),
+                icon="insights",
+                on_click=lambda: update(local_example(finance_draft())),
+            ).props("outline no-caps").tooltip(
+                "Load an editable example. Undo returns to your layout."
+            )
+
+    from .canvas import Canvas
+
+    canvas = Canvas(
+        draft, update, edit, lambda: history(undo, redo), lambda: history(redo, undo)
+    )
+    icons = {
+        "pixel_banner": "grain",
+        "animated_metric": "numbers",
+        "title": "title",
+        "container": "dashboard_customize",
+        "text": "notes",
+        "badge": "local_offer",
+        "text_input": "short_text",
+        "date_input": "calendar_today",
+        "select": "list",
+        "checkbox": "check_box",
+        "switch": "toggle_on",
+        "slider": "tune",
+        "progress": "linear_scale",
+        "counter": "add_box",
+        "action": "touch_app",
+        "api": "cloud_download",
+        "table": "table_chart",
+        "sqlite": "storage",
+        "chart": "bar_chart",
+    }
+
+    def page_dialog(mode: str) -> None:
+        current = project.screens()[active]
+        creating = mode != "Edit page"
+        with (
+            dialog_host,
+            ui.dialog() as dialog,
+            ui.card().classes("ok-card w-full max-w-md"),
+        ):
+            ui.label(t(mode)).classes("text-2xl")
+            name = (
+                ui.input(
+                    t("Page name", "Название страницы"),
+                    value="" if creating else current.name,
+                )
+                .props("outlined maxlength=40")
+                .classes("w-full")
+            )
+            path = (
+                ui.input(
+                    t("Page path", "Адрес страницы"),
+                    value="/" if creating else current.path,
+                    placeholder="/sales",
+                )
+                .props("outlined maxlength=41")
+                .classes("w-full")
+            )
+            if not creating and not active:
+                path.disable()
+            ui.label(
+                t(
+                    "Use a unique address like /plan. All pages share the theme.",
+                    "Укажите уникальный адрес, например /plan. Тема общая для всех страниц.",
+                )
+            ).classes("ok-muted text-sm")
+            error = ui.label().classes("text-negative").props('role="alert"')
+
+            def submit() -> None:
+                label = name.value.strip()
+                route = path.value.strip()
+                pages = list(project.pages)
+                index = active
+                try:
+                    if creating:
+                        if mode == "New page":
+                            pages.append(Page(label, route, (Block("title", label),)))
+                        else:
+                            copies = draft.copies(list(range(len(current.blocks))))
+                            pages.append(
+                                replace(current, name=label, path=route, blocks=copies)
+                            )
+                        index = len(pages)
+                        new = replace(project, pages=tuple(pages))
+                    elif active:
+                        pages[active - 1] = replace(current, name=label, path=route)
+                        new = replace(project, pages=tuple(pages)).reroute(
+                            current.path, route
+                        )
+                    else:
+                        new = replace(project, home=label)
+                except ValueError as exc:
+                    error.set_text(str(exc))
+                    return
+                if change(new, index):
+                    dialog.close()
+
+            with ui.row():
+                ui.button(
+                    t("Create page", "Создать страницу")
+                    if creating
+                    else t("Apply page", "Сохранить страницу"),
+                    on_click=submit,
+                ).props("no-caps")
+                ui.button(t("Cancel"), on_click=dialog.close).props("flat no-caps")
+        dialog.on("hide", dialog.delete)
+        dialog.open()
+
+    def delete_page() -> None:
+        if not active:
+            return
+        with dialog_host, ui.dialog() as dialog, ui.card().classes("ok-card"):
+            ui.label(
+                t(
+                    f"Delete {project.screens()[active].name} and its blocks?",
+                    f"Удалить страницу «{project.screens()[active].name}» со всеми блоками?",
+                )
+            )
+
+            def remove() -> None:
+                change(
+                    replace(
+                        project,
+                        pages=project.pages[: active - 1] + project.pages[active:],
+                    ),
+                    active - 1,
+                )
+                dialog.close()
+
+            with ui.row():
+                ui.button(t("Delete page", "Удалить страницу"), on_click=remove).props(
+                    "no-caps"
+                )
+                ui.button(t("Cancel"), on_click=dialog.close).props("flat no-caps")
+        dialog.on("hide", dialog.delete)
+        dialog.open()
+
+    def visit(index: int, *, link: bool = False) -> None:
+        if index != active:
+            show(project, index)
+            container = ".builder-preview" if link else ".builder-pages"
+            preview.client.run_javascript(
+                f"""requestAnimationFrame(() => {{
+                    if (document.activeElement === document.body)
+                        document.querySelector('{container} [aria-current="page"]')?.focus();
+                }})"""
+            )
+
+    def page_entry(index: int, page: Page, *, link: bool = False) -> None:
+        if link:
+            anchor = ui.link(page.name).on(
+                "click.prevent", lambda: visit(index, link=True)
+            )
+            if index == active:
+                anchor.props('aria-current="page"')
+        else:
+            button = (
+                ui.button(page.name, on_click=lambda: visit(index))
+                .props("flat no-caps align=left")
+                .classes("w-full")
+                .tooltip(page.path)
+            )
+            if index == active:
+                button.classes("current-page").props('aria-current="page"')
+
+    def move_page(step: int) -> None:
+        pages = list(project.pages)
+        i = active - 1
+        if i >= 0 and 0 <= i + step < len(pages):
+            pages.insert(i + step, pages.pop(i))
+            change(replace(project, pages=tuple(pages)), active + step)
+
+    def render_pages() -> None:
+        page_list.clear()
+        with page_list:
+            with ui.row().classes("w-full items-center justify-between"):
+                ui.label(t("Pages", "Страницы")).classes("builder-caption")
+                ui.button(icon="add", on_click=lambda: page_dialog("New page")).props(
+                    f'flat dense aria-label="{t("New page")}"'
+                ).tooltip(t("New page")).set_enabled(
+                    len(project.screens()) < PAGE_LIMIT
+                )
+            for i, page in enumerate(project.screens()):
+                page_entry(i, page)
+            with ui.row().classes("page-actions gap-0"):
+                ui.button(icon="edit", on_click=lambda: page_dialog("Edit page")).props(
+                    f'flat dense aria-label="{t("Edit page")}"'
+                ).tooltip(t("Edit page"))
+                ui.button(
+                    icon="content_copy", on_click=lambda: page_dialog("Duplicate page")
+                ).props(f'flat dense aria-label="{t("Duplicate page")}"').tooltip(
+                    t("Duplicate page")
+                ).set_enabled(len(project.screens()) < PAGE_LIMIT)
+                if active:
+                    ui.button(t("Up"), on_click=lambda: move_page(-1)).props(
+                        f'flat dense no-caps aria-label="{t("Move page up")}"'
+                    ).tooltip(t("Move page up")).set_enabled(active > 1)
+                    ui.button(t("Down"), on_click=lambda: move_page(1)).props(
+                        f'flat dense no-caps aria-label="{t("Move page down")}"'
+                    ).tooltip(t("Move page down")).set_enabled(
+                        active < len(project.pages)
+                    )
+                    ui.button(icon="delete_outline", on_click=delete_page).props(
+                        f'flat dense aria-label="{t("Remove page")}"'
+                    ).tooltip(t("Remove page"))
+
+    def tool(key: str) -> ui.button:
+        label = t(TOOLS[key][0])
+        return (
+            ui.button(label, icon=icons[key], on_click=lambda: edit(key))
+            .props(f'flat no-caps draggable="true" aria-label="{label}"')
+            .on(
+                "dragstart",
+                js_handler=f"""e=>{{
+            e.dataTransfer.effectAllowed='copy';
+            e.dataTransfer.setData('application/x-neskit-canvas','tool:{key}');
+        }}""",
+            )
+        )
+
+    with ui.element("div").classes("builder-grid") as layout:
+        if guided:
+            layout.classes("first-app")
+            examples.set_visibility(False)
+
+            def open_editor() -> None:
+                nonlocal guided
+                guided = False
+                guide.set_visibility(False)
+                layout.classes(remove="first-app")
+                examples.set_visibility(True)
+                source_panel.set_value(False)
+                preview.client.run_javascript(
+                    "document.querySelector('.builder-library input')?.focus()"
+                )
+
+            def rename() -> None:
+                for i, block in enumerate(blocks):
+                    if block.uid == "heading" and block.kind == "title":
+                        edit("title", i)
+                        return
+                open_editor()
+
+            with ui.column().classes("first-guide") as guide:
+                ui.label(t("1. Make it yours", "1. Дайте приложению имя")).classes(
+                    "guide-step"
+                )
+                ui.button(
+                    t("Change heading", "Изменить заголовок"), on_click=rename
+                ).props("outline no-caps")
+                ui.label(t("2. Try the counter", "2. Проверьте счётчик")).classes(
+                    "guide-step"
+                )
+                ui.label(
+                    t(
+                        "Click Increment in the preview. The counter starts at zero each time the app opens.",
+                        "Нажмите «Увеличить» в предпросмотре. При новом открытии приложения счётчик начнёт с нуля.",
+                    )
+                )
+                ui.label(t("3. Take it with you", "3. Сохраните результат")).classes(
+                    "guide-step"
+                )
+                ui.label(
+                    t(
+                        "Download app.py to keep the Python code.",
+                        "Кнопка «Скачать app.py» сохранит код Python.",
+                    )
+                )
+                if save is not None:
+                    ui.label(
+                        t(
+                            "To run it locally, save the project, then select Start and Open app.",
+                            "Для запуска сохраните проект, нажмите «Запустить», затем «Открыть приложение».",
+                        )
+                    )
+                    ui.button(
+                        t("Save to Workspace", "Сохранить в рабочей области"),
+                        on_click=creator.open,
+                    ).props("no-caps")
+                ui.button(
+                    t("Open full editor", "Открыть полный редактор"),
+                    on_click=open_editor,
+                ).props("flat no-caps")
+        with ui.column().classes("builder-library w-full gap-3"):
+            page_list = ui.column().classes("builder-pages w-full gap-1")
+            ui.label(t("Add components", "Компоненты")).classes("builder-caption")
+            search = (
+                ui.input(t("Find a component", "Найти компонент"))
+                .props("outlined dense clearable")
+                .classes("w-full")
+            )
+            with ui.element("div").classes("builder-tools"):
+                tools = {f"{TOOLS[k][0]} {t(TOOLS[k][0])}": tool(k) for k in TOOLS}
+            empty = ui.label(
+                t("No matching components", "Компоненты не найдены")
+            ).classes("ok-muted")
+            empty.set_visibility(False)
+
+            def filter_tools() -> None:
+                term = (search.value or "").strip().casefold()
+                for label, button in tools.items():
+                    button.set_visibility(term in label.casefold())
+                empty.set_visibility(
+                    not any(term in label.casefold() for label in tools)
+                )
+
+            search.on_value_change(filter_tools)
+        with ui.column().classes("builder-editor w-full"):
+            ui.label(t("Page settings", "Настройки страницы")).classes(
+                "builder-caption"
+            )
+            with ui.element("div").classes("builder-settings"):
+                columns = ui.select(
+                    [1, 2, 3], label=t("Columns", "Колонки"), value=draft.columns
+                ).props("dense outlined")
+                theme = ui.select(
+                    list(PRESETS), label=t("Theme", "Тема"), value=draft.theme
+                ).props("dense outlined")
+
+                def settings() -> None:
+                    if not changing:
+                        update(replace(draft, columns=columns.value, theme=theme.value))
+
+                columns.on_value_change(settings)
+                theme.on_value_change(settings)
+
+            def change_language() -> None:
+                if not changing and language.value != project.language:
+                    change(replace(project, language=language.value), active)
+
+            language = (
+                ui.select(
+                    {"en": "English", "ru": "Русский"},
+                    value=project.language,
+                    label=t("App language", "Язык приложения"),
+                )
+                .props("dense outlined")
+                .classes("w-full")
+            )
+            language.on_value_change(change_language)
+            inspector = ui.column().classes("builder-inspect w-full gap-3")
+            with ui.row().classes("w-full items-center gap-1"):
+                count = ui.label().classes("builder-caption mr-auto")
+                back = ui.button(
+                    t("Undo", "Отменить"), on_click=lambda: history(undo, redo)
+                ).props("flat no-caps")
+                forward = ui.button(
+                    t("Redo", "Повторить"), on_click=lambda: history(redo, undo)
+                ).props("flat no-caps")
+            outline = ui.column().classes("builder-list w-full gap-0")
+            ui.label(
+                t(
+                    "Drag the handles to reorder. Right-click a block for more actions.",
+                    "Перетаскивайте блоки за маркеры. Для дополнительных действий нажмите правой кнопкой мыши.",
+                )
+            ).classes("ok-muted text-sm")
+            with ui.expansion(
+                t("Canvas shortcuts", "Горячие клавиши"), icon="keyboard"
+            ).classes("w-full"):
+                ui.label(
+                    t(
+                        "⌘ / Ctrl + D · Duplicate\n⌘ / Ctrl + Z · Undo\n⌘ / Ctrl + Shift + Z · Redo\nEnter · Edit\nDelete · Remove\nEsc · Deselect",
+                        "⌘ / Ctrl + D · Дублировать\n⌘ / Ctrl + Z · Отменить\n⌘ / Ctrl + Shift + Z · Повторить\nEnter · Изменить\nDelete · Удалить\nEsc · Снять выделение",
+                    )
+                ).style("white-space:pre-line;line-height:1.9")
+            ui.button(
+                t("Clear all", "Очистить всё"),
+                on_click=lambda: update(replace(draft, blocks=())),
+            ).props("flat no-caps")
+        with ui.column().classes("builder-stage") as stage:
+
+            def toggle_width() -> None:
+                wide = "wide-preview" not in layout.classes
+                layout.classes(
+                    add="wide-preview" if wide else None,
+                    remove=None if wide else "wide-preview",
+                )
+                resize.set_text(t("Show editor" if wide else "Full width"))
+                resize.props(f'aria-pressed="{str(wide).lower()}"')
+
+            with ui.row().classes(
+                "builder-toolbar w-full items-center justify-between"
+            ):
+                ui.label(t("Live preview")).classes("builder-caption")
+
+                def restore_visibility() -> None:
+                    for target, shown in draft.visibility_targets().items():
+                        canvas.frames[blocks[target - 1].uid].set_visibility(shown)
+
+                reset_visibility = ui.button(
+                    t("Reset visibility", "Сбросить видимость"),
+                    on_click=restore_visibility,
+                ).props("flat no-caps")
+
+                def device(mode: str) -> None:
+                    stage.classes(remove="phone tablet desktop", add=mode)
+                    for key, control in devices.items():
+                        control.props(f'aria-pressed="{str(key == mode).lower()}"')
+
+                def screen(key: str, icon: str) -> ui.button:
+                    return (
+                        ui.button(icon=icon, on_click=lambda: device(key))
+                        .props(f'flat aria-label="{key.title()} preview"')
+                        .tooltip(key.title())
+                    )
+
+                with ui.button_group().props("flat"):
+                    devices = {
+                        key: screen(key, icon)
+                        for key, icon in [
+                            ("desktop", "desktop_windows"),
+                            ("tablet", "tablet_mac"),
+                            ("phone", "smartphone"),
+                        ]
+                    }
+                device("desktop")
+                resize = ui.button(t("Full width"), on_click=toggle_width).props(
+                    "flat no-caps"
+                )
+            ui.button(t("Back to project actions", "К действиям проекта")).classes(
+                "builder-skip"
+            ).props("no-caps").on(
+                "click",
+                js_handler="() => document.querySelector('.builder-nav a').focus()",
+            )
+            preview = ui.column().classes("builder-preview nk-preview")
+            canvas.attach(layout, preview, outline, inspector)
+            with ui.expansion(
+                t("Python source", "Код Python"), icon="code", value=guided
+            ).classes("w-full bg-white") as source_panel:
+                code = ui.code(language="python").classes("w-full")
+
+    def refresh() -> None:
+        nonlocal changing, datasets
+        if guided and not any(b.uid == "heading" and b.kind == "title" for b in blocks):
+            open_editor()
+        render_pages()
+        changing = True
+        try:
+            language.set_value(project.language)
+            columns.set_value(draft.columns)
+            theme.set_value(draft.theme)
+        finally:
+            changing = False
+        preset = PRESETS[draft.theme]
+        preview.classes(remove="nk-light nk-dark", add=f"nk-{preset.mode}")
+        preview.style(replace=preset._tokens() + preset._overrides())
+        back.set_enabled(bool(undo))
+        forward.set_enabled(bool(redo))
+        count.set_text(f"{t('Layout', 'Макет')} · {len(blocks)}/{LIMIT}")
+        style_only = canvas.reset(draft)
+        reset_visibility.set_visibility(bool(draft.visibility_targets()))
+        if not style_only:
+            outline.clear()
+            preview.clear()
+            with outline:
+                for i in draft.children():
+                    line(i, blocks[i])
+                    for child in draft.children(blocks[i].uid):
+                        line(child, blocks[child])
+            with preview:
+                if project.pages:
+                    with (
+                        ui.row()
+                        .classes("page-links w-full")
+                        .props('role="navigation" aria-label="Pages"')
+                    ):
+                        for i, page in enumerate(project.screens()):
+                            page_entry(i, page, link=True)
+                if not blocks:
+                    ui.label(
+                        t(
+                            "Add a component to get started.",
+                            "Добавьте первый компонент.",
+                        )
+                    ).classes("ok-muted")
+                datasets = draft.render(
+                    datasets,
+                    canvas.decorate,
+                    links=project.links(),
+                    page_data=page_data,
+                    navigate=lambda path: visit(
+                        next(
+                            j for j, p in enumerate(project.screens()) if p.path == path
+                        ),
+                        link=True,
+                    ),
+                )
+        canvas.select(canvas.selected)
+        if preset.mode == "dark":
+            for element in preview.descendants():
+                if isinstance(
+                    element,
+                    (
+                        ui.input,
+                        ui.select,
+                        ui.checkbox,
+                        ui.switch,
+                        ui.slider,
+                        ui.table,
+                        ui.upload,
+                        ui.linear_progress,
+                    ),
+                ):
+                    element.props("dark")
+        code.set_content(python_source(project))
+        if revision:
+            status.set_text(
+                f"{t('Saved' if project == saved else 'Unsaved')} · v{revision.number}"
+            )
+            if autosave and autosave.value and project != saved:
+                persist()
+
+    refresh()
+    if not revision and ui.context.client.request.query_params.get("assistant") == "1":
+        assistant()
