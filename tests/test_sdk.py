@@ -3,6 +3,24 @@ import pytest
 import neskit as nk
 
 
+def test_text_substitutions_are_literal_and_detachable():
+    name = nk.State("  ")
+    count = nk.State(0)
+    summary = nk.State("")
+    cancel = nk.bind_text(summary, "{1}: {2} / {1}", name, count)
+    assert summary.get() == "—: 0 / —"
+    name.set(" <i>{2}</i> ")
+    count.set(5)
+    assert summary.get() == "<i>{2}</i>: 5 / <i>{2}</i>"
+    cancel()
+    name.set("Other")
+    assert "Other" not in summary.get()
+    with pytest.raises(ValueError):
+        nk.bind_text(summary, "{1.__class__}", name)
+    with pytest.raises(ValueError):
+        nk.bind_text(summary, "{1}", summary)
+
+
 def test_subscriptions():
     value = nk.State(3)
     seen = []

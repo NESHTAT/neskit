@@ -115,7 +115,7 @@ def test_design_export_and_old_motion():
     draft = Draft((Block("title", "Welcome", style=style),))
     assert restore(serialize(draft)) == draft
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/22", "neskit/18"))
+        restore(serialize(draft).replace("neskit/23", "neskit/18"))
     assert (
         "position='right', align='center', weight=700, radius=18, border='#123ABC'"
         in python_source(draft)
@@ -129,7 +129,7 @@ def test_container_bindings_and_export():
     draft = Draft((group, count, action, Block("text", "Outside")), columns=2)
     assert restore(serialize(draft)) == draft
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/22", "neskit/19"))
+        restore(serialize(draft).replace("neskit/23", "neskit/19"))
     with pytest.raises(ValueError):
         draft.place(0, "card")
     with pytest.raises(ValueError):
@@ -165,6 +165,34 @@ def test_linked_chart_moves_and_legacy_drafts():
         Draft((Block("chart", "Plan", "A:20", source=1),))
 
 
+def test_live_text_forward_refs_and_copies():
+    draft = Draft(
+        (
+            Block("container", "Signup", "1", uid="card"),
+            Block("text", "{1} · {2}", text_refs=("name", "n"), container_uid="card"),
+            Block("text_input", "Name", uid="name", container_uid="card"),
+            Block("slider", "Seats", "2", uid="n", container_uid="card"),
+        )
+    )
+    moved = draft.reorder(2, 3)
+    assert restore(serialize(moved)) == moved
+    code = python_source(moved)
+    compile(code, "app.py", "exec")
+    assert "input_4, value_3)" in code
+    group, summary, n, name = moved.copies([0, 1, 2, 3])
+    assert summary.text_refs == (name.uid, n.uid)
+    assert summary.container_uid == group.uid
+    with pytest.raises(ValueError):
+        draft.reorder(2, None)
+    with pytest.raises(ValueError):
+        restore(serialize(draft).replace("neskit/23", "neskit/22"))
+    with pytest.raises(ValueError):
+        Draft((Block("text", "{1}", text_refs=("missing",)),))
+    with pytest.raises(ValueError):
+        Block("text", "{0}", text_refs=("name",))
+    assert "bind_text" not in python_source(Draft((Block("text", "Literal {1}"),)))
+
+
 def test_conditional_layout():
     card = Block("container", "Details", "2", uid="card")
     field = Block("text_input", "Name", uid="name", container_uid="card")
@@ -176,7 +204,7 @@ def test_conditional_layout():
     assert draft.reorder(2, 0).blocks[2].condition_uid == "name"
     compile(python_source(draft), "app.py", "exec")
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/22", "neskit/21"))
+        restore(serialize(draft).replace("neskit/23", "neskit/21"))
     with pytest.raises(ValueError):
         draft.reorder(2, None)
     with pytest.raises(ValueError):
@@ -210,7 +238,7 @@ def test_visual_actions_and_routes():
     assert "block_2.set_visibility(False)" in code
     assert "app.navigate('/more')" in code
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/22", "neskit/20"))
+        restore(serialize(draft).replace("neskit/23", "neskit/20"))
     with pytest.raises(ValueError):
         serialize(draft.screen(0))
     with pytest.raises(ValueError):

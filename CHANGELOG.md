@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a44 · Live text
+
+- Insert values from several controls into one text block. Repeated placeholders share a field; empty values display an em dash.
+- Export the same bindings with `nk.bind_text`. New draft format: `neskit/23`.
+
 ## 0.1.0a43 · Conditional visibility
 
 - Show blocks and cards based on a switch, checkbox or trimmed text input. Conditions follow their controls through reordering and duplication.

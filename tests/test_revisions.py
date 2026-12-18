@@ -35,7 +35,7 @@ def test_migration_retains_original(tmp_path, version):
     migrated = history.open()
     assert history.get(1).raw == original
     assert history.open() == migrated and migrated.number == 2
-    assert json.loads(migrated.raw)["format"] == "neskit/22"
+    assert json.loads(migrated.raw)["format"] == "neskit/23"
     with pytest.raises(Changed, match="app.py"):
         history.save(migrated, design("New"))
     assert (folder / "app.py").read_text() == "# manual\n"

@@ -1,5 +1,6 @@
 import inspect
 import os
+import re
 from collections.abc import Awaitable, Callable
 from importlib.resources import files
 from typing import Generic, TypeVar
@@ -161,6 +162,38 @@ def text(value: str | State[str]) -> None:
         value.subscribe(ui.label().set_text)
     else:
         ui.label(value)
+
+
+_SLOT = re.compile(r"\{([0-9]+)\}")
+
+
+def _check_slots(template: str, count: int) -> None:
+    if not count or set(_SLOT.findall(template)) != {
+        str(i) for i in range(1, count + 1)
+    }:
+        raise ValueError("Use one numbered placeholder per field, starting at {1}.")
+
+
+def bind_text(output: State[str], template: str, *sources: State) -> Callable[[], None]:
+    """Keep a text state in sync with literal {1}, {2}, … substitutions."""
+    _check_slots(template, len(sources))
+    if output in sources:
+        raise ValueError("A text state cannot be its own input.")
+
+    def update(_: object = None) -> None:
+        values = [str(s.get()).strip() or "—" for s in sources]
+        result = _SLOT.sub(lambda m: values[int(m[1]) - 1], template)
+        if result != output.get():
+            output.set(result)
+
+    update()
+    subscriptions = [s.subscribe(update, immediate=False) for s in sources]
+
+    def detach() -> None:
+        for cancel in subscriptions:
+            cancel()
+
+    return detach
 
 
 def derived(compute: Callable[[], T], *sources: State) -> State[T]:

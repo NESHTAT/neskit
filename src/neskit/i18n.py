@@ -62,6 +62,10 @@ def switcher() -> None:
 
 
 RU = {
+    "Choose each field via Insert value.": "Выберите каждое поле через «Вставить значение».",
+    "Invalid text fields.": "Неверные поля подстановки.",
+    "Choose text fields on this page.": "Выберите поля для текста на этой странице.",
+    "Use one numbered placeholder per field, starting at {1}.": "Укажите номера полей в фигурных скобках, начиная с {1}.",
     "Invalid visibility condition.": "Неверное условие видимости.",
     "Visibility cannot depend on itself.": "Блок не может управлять собственной видимостью, в том числе через другие блоки.",
     "Choose a switch, checkbox or text input on this page.": "Выберите переключатель, флажок или текстовое поле на этой странице.",

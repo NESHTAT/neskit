@@ -14,7 +14,7 @@ from .controls import (
     switch,
     text_input,
 )
-from .core import App, State, button, choice, derived, metric, text, title
+from .core import App, State, bind_text, button, choice, derived, metric, text, title
 from .data import chart, csv_upload, data_upload, read_csv, table
 from .formats import Records, export_data, read_json, read_xlsx, records
 from .forms import Field, form
@@ -81,6 +81,7 @@ __all__ = [
     "animated_metric",
     "pixel_banner",
     "text",
+    "bind_text",
     "title",
     "Demo",
     "Provider",

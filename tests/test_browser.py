@@ -514,6 +514,40 @@ def test_builder_pages(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_live_text(page):
+    page.set_default_timeout(7000)
+    page.goto(page.url + "builder?example=blank")
+    preview = page.locator(".builder-preview")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    for kind in ("Text input", "Counter"):
+        click(kind)
+        click("Add block")
+    click("Text")
+    label = page.get_by_label("Label", exact=True)
+    for num, option in enumerate(("1 · Owner", "2 · Reviews"), 1):
+        page.get_by_role("combobox", name="Insert value").click()
+        page.get_by_role("option", name=option, exact=True).click()
+        expect(label).to_have_value("{1}" if num == 1 else "{1} {2}")
+    label.fill("{1} · Reviews: {2}")
+    click("Add block")
+    expect(preview.get_by_text("— · Reviews: 0", exact=True)).to_be_visible()
+    preview.get_by_label("Owner").fill("Aster {2}")
+    preview.get_by_role("button", name="Increment").click()
+    expect(preview.get_by_text("Aster {2} · Reviews: 1", exact=True)).to_be_visible()
+    page.locator(".builder-line").last.locator(".edit-block").click()
+    label.fill("Total: {2}")
+    click("Apply")
+    expect(preview.get_by_text("Total: 0", exact=True)).to_be_visible()
+    page.locator(".builder-line").first.get_by_role("button", name="Remove").click()
+    expect(preview.get_by_label("Owner")).to_have_count(0)
+    preview.get_by_role("button", name="Increment").click()
+    expect(preview.get_by_text("Total: 1", exact=True)).to_be_visible()
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_visibility_conditions(page):
     page.set_default_timeout(7000)
     page.goto(page.url + "builder?example=blank")
@@ -1146,6 +1180,7 @@ def test_linked_pages(page):
     ]:
         page.get_by_role("combobox", name=label).click()
         page.get_by_role("option", name=option, exact=True).click()
+        expect(page.get_by_role("option")).to_have_count(0)
     click("Add block")
     expect(preview.get_by_text("Total: 42.50", exact=False)).to_have_count(2)
     visit("Orders")
@@ -1286,6 +1321,7 @@ def test_workspace_languages(page, tmp_path):
     page.goto(root)
     expect(page.get_by_role("button", name="New project")).to_be_visible()
     page.get_by_role("link", name="RU", exact=True).click()
+    expect(page.locator("html")).to_have_attribute("lang", "ru")
     page.get_by_role("link", name="Макеты конструктора").click()
     page.get_by_label("Поиск макетов").fill("аналитика заказов")
     expect(page.locator(".layout-card:visible")).to_have_count(1)
@@ -1413,6 +1449,7 @@ def test_workspace_preview(page, tmp_path):
 def test_workspace_manager(page):
     page.set_default_timeout(6000)
     page.get_by_role("button", name="counter", exact=True).click()
+    expect(page.get_by_role("dialog")).to_be_visible()
     page.get_by_label("Project name").fill("clicks")
     page.get_by_role("button", name="Create project").click()
     page.get_by_role("button", name="Settings", exact=True).click()

@@ -18,7 +18,7 @@ GROUPS = {
         "API_SPEC.md#reactive-controls",
     ),
     "Display": (
-        "metric animated_metric pixel_banner progress badge title text",
+        "metric animated_metric pixel_banner progress badge title text bind_text",
         "API_SPEC.md",
     ),
     "Data": (
@@ -111,6 +111,11 @@ ENTRIES = {
     "badge": ("Highlight a short status.", "метка статус", 'nk.badge("Ready")'),
     "title": ("Add a page heading.", "заголовок", 'nk.title("Weekly report")'),
     "text": ("Render plain or reactive text.", "текст", 'nk.text("Updated today")'),
+    "bind_text": (
+        "Update text from several controls.",
+        "живой текст подстановка значения",
+        'name = nk.text_input("Name")\nseats = nk.slider("Seats", 1, 10, value=2)\nsummary = nk.State("")\nnk.bind_text(summary, "{1} · Seats: {2}", name, seats)\nnk.text(summary)',
+    ),
     "table": (
         "Search, sort and export rows.",
         "таблица данные поиск",

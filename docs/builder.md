@@ -23,7 +23,7 @@ Containers cannot contain other containers.
 **Duplicate** copies the entire group and reconnects internal actions and
 charts to the new blocks. It copies layout, not stored records. Removing
 a container keeps its children on the page. Exported Python uses `nk.card`
-and `nk.grid`. Drafts saved in `neskit/22` require a43 or later.
+and `nk.grid`. Drafts saved in `neskit/23` require a44 or later.
 
 ```python
 with nk.card("Weekly plan", responsive=True):
@@ -31,6 +31,17 @@ with nk.card("Weekly plan", responsive=True):
         nk.text_input("Project")
         nk.checkbox("Approved")
 ```
+
+## Live text
+
+Add a text input for a name and a slider for seats. Add **Text**, then
+choose both controls in order under **Insert value**. Edit the label to
+`{1} · Seats: {2}`. Change either control in the preview to see the summary
+update. A blank name appears as `—`.
+
+Repeat a placeholder to display a value twice. Remove all occurrences to
+unlink a field when you save the block. Only controls on this page are
+available. Exported apps use `nk.bind_text`.
 
 ## Conditional visibility
 

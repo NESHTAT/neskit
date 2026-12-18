@@ -224,6 +224,7 @@ class Canvas:
                 if (b.binding or b.kind == "action")
                 and b.source == i + 1
                 or b.condition_uid == self.draft.blocks[i].uid
+                or self.draft.blocks[i].uid in b.text_refs
             ),
             None,
         )
