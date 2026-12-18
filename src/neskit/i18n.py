@@ -62,6 +62,10 @@ def switcher() -> None:
 
 
 RU = {
+    "Formula": "Формула",
+    "Result": "Результат",
+    "Operation": "Действие",
+    "Choose two numeric fields.": "Выберите два числовых поля.",
     "Choose each field via Insert value.": "Выберите каждое поле через «Вставить значение».",
     "Invalid text fields.": "Неверные поля подстановки.",
     "Choose text fields on this page.": "Выберите поля для текста на этой странице.",

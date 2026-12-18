@@ -16,7 +16,7 @@ import neskit as nk
 
 from .api_table import ApiSource, ApiTable
 from .block_style import DESIGN_KEYS, BlockStyle
-from .core import _SLOT, _check_slots
+from .core import _ARITHMETIC, _SLOT, _check_slots
 from .dataset import Dataset, Report, Sum, aggregate
 from .formats import DataIssue, check_columns
 from .i18n import t
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from .revisions import History, Revision
 
 LIMIT = 24
-VERSION = 23
+VERSION = 24
 FORMAT = f"neskit/{VERSION}"
 TABLES = ("table", "sqlite", "api")
 PAGE_LIMIT = 8
@@ -57,6 +57,7 @@ TOOLS = {
     "checkbox": ("Checkbox", "Ready for review", "Off", "Initial state"),
     "switch": ("Switch", "Notifications", "On", "Initial state"),
     "slider": ("Slider", "Capacity", "50", "Initial value (0–100)"),
+    "formula": ("Formula", "Result", "+", "Operation"),
     "progress": ("Progress", "Completion", "60", "Initial value (0–100)"),
     "counter": ("Counter", "Reviews", "0", "Initial count (0–9999)"),
     "action": ("Action button", "Add 10", "add:10", "Amount"),
@@ -211,14 +212,20 @@ class Block:
         if not isinstance(self.text_refs, tuple) or (
             self.text_refs
             and (
-                self.kind != "text"
+                self.kind not in ("text", "formula")
                 or len(self.text_refs) >= LIMIT
                 or not all(isinstance(uid, str) and uid for uid in self.text_refs)
-                or len(set(self.text_refs)) != len(self.text_refs)
+                or (
+                    self.kind == "text"
+                    and len(set(self.text_refs)) != len(self.text_refs)
+                )
             )
         ):
             raise ValueError("Invalid text fields.")
-        if self.text_refs:
+        if self.kind == "formula":
+            if len(self.text_refs) != 2 or self.value not in _ARITHMETIC:
+                raise ValueError("Choose two numeric fields.")
+        elif self.text_refs:
             _check_slots(self.label, len(self.text_refs))
         if self.kind == "action":
             if self.binding or bool(self.source) == bool(self.destination):
@@ -603,6 +610,11 @@ class Draft:
             checked.add(block.uid)
 
         for i, b in enumerate(self.blocks, 1):
+            if b.kind == "formula" and any(
+                uid not in by_id or by_id[uid].kind not in SOURCES
+                for uid in b.text_refs
+            ):
+                raise ValueError("Choose two numeric fields.")
             if any(
                 uid not in by_id or by_id[uid].kind not in TEXT_FIELDS
                 for uid in b.text_refs
@@ -886,7 +898,16 @@ class Draft:
             **{self.blocks[i - 1].uid: state for i, state in controls.items()},
         }
         for i, block in enumerate(self.blocks, 1):
-            if block.text_refs:
+            if block.kind == "formula":
+                left, right = block.text_refs
+                nk.bind_formula(
+                    outputs[i],
+                    block.label,
+                    block.value,
+                    values_by_uid[left],
+                    values_by_uid[right],
+                )
+            elif block.text_refs:
                 nk.bind_text(
                     outputs[i],
                     block.label,
@@ -1024,7 +1045,12 @@ def _page_body(draft: Draft, links: dict[str, tuple[Page, Block]]) -> str:
     for i, block in enumerate(blocks, 1):
         if block.text_refs:
             refs = ", ".join(variables[uid] for uid in block.text_refs)
-            lines.append(f"nk.bind_text(text_{i}, {block.label!r}, {refs})")
+            if block.kind == "formula":
+                lines.append(
+                    f"nk.bind_formula(text_{i}, {block.label!r}, {block.value!r}, {refs})"
+                )
+            else:
+                lines.append(f"nk.bind_text(text_{i}, {block.label!r}, {refs})")
         if block.when:
             source = inputs[block.condition_uid]
             expression = (
@@ -1176,6 +1202,8 @@ def restore(raw: str) -> Draft:
             if not isinstance(items, list) or len(items) > LIMIT:
                 raise ValueError
             if not all(isinstance(item, dict) for item in items):
+                raise ValueError
+            if version < 24 and any(item.get("kind") == "formula" for item in items):
                 raise ValueError
             if version < 23 and any("text_refs" in item for item in items):
                 raise ValueError
@@ -1627,6 +1655,15 @@ def builder(
         targets = {
             j: f"{j} · {b.label}" for j, b in enumerate(blocks, 1) if b.kind in SOURCES
         }
+        if kind == "formula" and not targets:
+            ui.notify(
+                t(
+                    "Add a slider or counter first.",
+                    "Сначала добавьте ползунок или счётчик.",
+                ),
+                type="warning",
+            )
+            return
         destinations = {
             p.path: p.name for n, p in enumerate(project.screens()) if n != active
         }
@@ -1943,6 +1980,47 @@ def builder(
 
                 operation.on_value_change(configure_action)
                 configure_action()
+            elif kind == "formula":
+                numeric = {blocks[j - 1].uid: name for j, name in targets.items()}
+                operands = text_refs or list(numeric)[:2]
+                left_field = (
+                    ui.select(
+                        numeric,
+                        value=operands[0],
+                        label=t("First field", "Первое поле"),
+                    )
+                    .props("outlined")
+                    .classes("w-full")
+                )
+                field = (
+                    ui.select(
+                        {
+                            "+": t("+ Add", "+ Сложить"),
+                            "-": t("− Subtract", "− Вычесть"),
+                            "*": t("× Multiply", "× Умножить"),
+                            "/": t("÷ Divide", "÷ Разделить"),
+                        },
+                        value=value,
+                        label=setting,
+                    )
+                    .props("outlined")
+                    .classes("w-full")
+                )
+                right_field = (
+                    ui.select(
+                        numeric,
+                        value=operands[-1],
+                        label=t("Second field", "Второе поле"),
+                    )
+                    .props("outlined")
+                    .classes("w-full")
+                )
+                ui.label(
+                    t(
+                        "Division by zero displays —.",
+                        "При делении на ноль появится прочерк.",
+                    )
+                ).classes("ok-muted")
             elif kind == "container":
                 field = (
                     ui.select(["1", "2", "3"], value=value, label=setting)
@@ -2220,7 +2298,11 @@ def builder(
                                 if mode == "reset"
                                 else f"{mode}:{setting_value.strip()}"
                             )
-                    text, refs = _compact_slots(caption.value.strip(), text_refs)
+                    if kind == "formula":
+                        text = caption.value.strip()
+                        refs: tuple[str, ...] = (left_field.value, right_field.value)
+                    else:
+                        text, refs = _compact_slots(caption.value.strip(), text_refs)
                     item = Block(
                         kind,
                         text,
@@ -2330,7 +2412,12 @@ def builder(
             ui.button(item.label, on_click=lambda: edit(item.kind, i)).classes(
                 "edit-block"
             ).props("flat no-caps").tooltip(f"{t('Edit')} {t(TOOLS[item.kind][0])}")
-            if item.text_refs:
+            if item.kind == "formula":
+                names = {b.uid: b.label for b in blocks}
+                ui.icon("calculate").tooltip(
+                    f" {item.value} ".join(names[uid] for uid in item.text_refs)
+                )
+            elif item.text_refs:
                 names = {b.uid: b.label for b in blocks}
                 ui.icon("data_object").tooltip(
                     t("Live text", "Живой текст")
@@ -2597,6 +2684,7 @@ def builder(
         "checkbox": "check_box",
         "switch": "toggle_on",
         "slider": "tune",
+        "formula": "calculate",
         "progress": "linear_scale",
         "counter": "add_box",
         "action": "touch_app",

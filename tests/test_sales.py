@@ -19,7 +19,7 @@ def test_sales_dependencies():
     with pytest.raises(ValueError):
         serialize(replace(draft, pages=draft.pages[1:]))
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/23", "neskit/15"))
+        restore(serialize(draft).replace("neskit/24", "neskit/15"))
 
 
 def test_atomic_orders(tmp_path):

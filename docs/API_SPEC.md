@@ -1,4 +1,4 @@
-# Python API · 0.1.0a44
+# Python API · 0.1.0a45
 
 `app.navigate(path)` opens a registered page in the current tab. Use
 `nk.button("Next", lambda: app.navigate("/plan"))` with an `@app.page("/plan")`
@@ -62,6 +62,19 @@ multi-page navigation. Registered routes remain directly accessible.
   source and usage events, `@tool`, permission checks and `agent`.
 
 ## Reactive controls
+
+`nk.bind_formula(output, label, operation, left, right)` writes a labeled
+result to a `State[str]` whenever either integer state changes. Operations
+are `+`, `-`, `*` and `/`. Division displays up to two decimal places or
+`—` for a zero denominator. Call the returned function to unsubscribe.
+
+```python
+people = nk.slider("People", 0, 30, value=8)
+portions = nk.slider("Portions each", 0, 10, value=3)
+total = nk.State("")
+detach = nk.bind_formula(total, "Total portions", "*", people, portions)
+nk.text(total)
+```
 
 `nk.bind_text(output, template, *sources)` updates a `State[str]` immediately
 and whenever a source changes. Use `{1}` for the first source, `{2}` for the

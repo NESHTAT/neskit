@@ -1,4 +1,5 @@
 import inspect
+import operator
 import os
 import re
 from collections.abc import Awaitable, Callable
@@ -177,17 +178,57 @@ def _check_slots(template: str, count: int) -> None:
 def bind_text(output: State[str], template: str, *sources: State) -> Callable[[], None]:
     """Keep a text state in sync with literal {1}, {2}, … substitutions."""
     _check_slots(template, len(sources))
+
+    def compute() -> str:
+        values = [str(s.get()).strip() or "—" for s in sources]
+        return _SLOT.sub(lambda m: values[int(m[1]) - 1], template)
+
+    return _bind_output(output, compute, *sources)
+
+
+_ARITHMETIC = {
+    "+": operator.add,
+    "-": operator.sub,
+    "*": operator.mul,
+    "/": operator.truediv,
+}
+
+
+def bind_formula(
+    output: State[str], label: str, operation: str, left: State[int], right: State[int]
+) -> Callable[[], None]:
+    """Display a two-input calculation. Undefined ratios display an em dash."""
+    if operation not in _ARITHMETIC:
+        raise ValueError("Choose a supported operation.")
+
+    def compute() -> str:
+        a, b = left.get(), right.get()
+        if operation == "/" and b == 0:
+            return f"{label}: —"
+        result = _ARITHMETIC[operation](a, b)
+        value = (
+            f"{result:.2f}".rstrip("0").rstrip(".") if operation == "/" else str(result)
+        )
+        return f"{label}: {value}"
+
+    return _bind_output(output, compute, left, right)
+
+
+def _bind_output(
+    output: State[str], compute: Callable[[], str], *sources: State
+) -> Callable[[], None]:
     if output in sources:
         raise ValueError("A text state cannot be its own input.")
 
     def update(_: object = None) -> None:
-        values = [str(s.get()).strip() or "—" for s in sources]
-        result = _SLOT.sub(lambda m: values[int(m[1]) - 1], template)
+        result = compute()
         if result != output.get():
             output.set(result)
 
     update()
-    subscriptions = [s.subscribe(update, immediate=False) for s in sources]
+    subscriptions = [
+        s.subscribe(update, immediate=False) for s in dict.fromkeys(sources)
+    ]
 
     def detach() -> None:
         for cancel in subscriptions:

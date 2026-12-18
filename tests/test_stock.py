@@ -18,7 +18,7 @@ def test_stock_schema():
     assert restore(serialize(draft)) == draft
     compile(python_source(draft), "app.py", "exec")
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/23", "neskit/14"))
+        restore(serialize(draft).replace("neskit/24", "neskit/14"))
     with pytest.raises(ValueError):
         replace(draft.blocks[0], stock="SKU")
 

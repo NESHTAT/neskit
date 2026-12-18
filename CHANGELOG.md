@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a45 · Visual formulas
+
+- Choose two numeric controls and an arithmetic operation in Builder. Division by zero shows `—` until the denominator changes.
+- Export the calculation with `nk.bind_formula`. New draft format: `neskit/24`.
+
 ## 0.1.0a44 · Live text
 
 - Insert values from several controls into one text block. Repeated placeholders share a field; empty values display an em dash.

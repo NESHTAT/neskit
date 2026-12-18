@@ -18,7 +18,7 @@ GROUPS = {
         "API_SPEC.md#reactive-controls",
     ),
     "Display": (
-        "metric animated_metric pixel_banner progress badge title text bind_text",
+        "metric animated_metric pixel_banner progress badge title text bind_text bind_formula",
         "API_SPEC.md",
     ),
     "Data": (
@@ -111,6 +111,11 @@ ENTRIES = {
     "badge": ("Highlight a short status.", "метка статус", 'nk.badge("Ready")'),
     "title": ("Add a page heading.", "заголовок", 'nk.title("Weekly report")'),
     "text": ("Render plain or reactive text.", "текст", 'nk.text("Updated today")'),
+    "bind_formula": (
+        "Display a calculation from two numeric controls.",
+        "формула вычисление калькулятор",
+        'people = nk.slider("People", 0, 30, value=8)\nitems = nk.slider("Items each", 0, 10, value=3)\ntotal = nk.State("")\nnk.bind_formula(total, "Materials", "*", people, items)\nnk.text(total)',
+    ),
     "bind_text": (
         "Update text from several controls.",
         "живой текст подстановка значения",

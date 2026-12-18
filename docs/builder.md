@@ -23,7 +23,7 @@ Containers cannot contain other containers.
 **Duplicate** copies the entire group and reconnects internal actions and
 charts to the new blocks. It copies layout, not stored records. Removing
 a container keeps its children on the page. Exported Python uses `nk.card`
-and `nk.grid`. Drafts saved in `neskit/23` require a44 or later.
+and `nk.grid`. Drafts saved in `neskit/24` require a45 or later.
 
 ```python
 with nk.card("Weekly plan", responsive=True):
@@ -31,6 +31,16 @@ with nk.card("Weekly plan", responsive=True):
         nk.text_input("Project")
         nk.checkbox("Approved")
 ```
+
+## Visual formulas
+
+Add two sliders: **People** (8) and **Portions each** (3). Add **Formula**,
+label it **Total portions** and choose **× Multiply**. The result starts at
+24 and updates as you move either slider. Use the same input twice to square it.
+
+Choose sliders, progress controls or counters on the current page. For
+subtraction and division, the first field is the left operand. Division
+by zero shows `—` until the second field becomes nonzero.
 
 ## Live text
 

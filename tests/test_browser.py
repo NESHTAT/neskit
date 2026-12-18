@@ -514,6 +514,31 @@ def test_builder_pages(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_formula(page):
+    page.set_default_timeout(7000)
+    page.goto(page.url + "builder?example=blank")
+    preview = page.locator(".builder-preview")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    for kind in ("Slider", "Counter"):
+        click(kind)
+        click("Add block")
+        expect(page.get_by_role("dialog")).to_be_hidden()
+    click("Formula")
+    page.get_by_role("combobox", name="Operation").click()
+    page.get_by_role("option", name="÷ Divide").click()
+    expect(page.get_by_role("option")).to_have_count(0)
+    click("Add block")
+    expect(preview.get_by_text("Result: —", exact=True)).to_be_visible()
+    preview.get_by_role("button", name="Increment").click()
+    expect(preview.get_by_text("Result: 50", exact=True)).to_be_visible()
+    preview.get_by_role("slider").press("ArrowRight")
+    expect(preview.get_by_text("Result: 51", exact=True)).to_be_visible()
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_live_text(page):
     page.set_default_timeout(7000)
     page.goto(page.url + "builder?example=blank")
@@ -649,6 +674,8 @@ def test_visual_events(page):
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_container_canvas(page):
     page.set_default_timeout(6000)
+    # Keep both ends of the native drag visible without edge scrolling.
+    page.set_viewport_size({"width": 1440, "height": 1200})
     page.goto(page.url + "builder?example=blank")
     page.emulate_media(reduced_motion="reduce")
 
@@ -658,6 +685,7 @@ def test_container_canvas(page):
     click("Container")
     page.get_by_label("Label", exact=True).fill("Reading")
     click("Add block")
+    expect(page.get_by_role("dialog")).to_be_hidden()
     card = page.locator(".builder-preview .canvas-container")
     expect(card).to_contain_text("Drop components here")
     page.get_by_role("button", name="Counter", exact=True).drag_to(

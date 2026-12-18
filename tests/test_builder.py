@@ -115,7 +115,7 @@ def test_design_export_and_old_motion():
     draft = Draft((Block("title", "Welcome", style=style),))
     assert restore(serialize(draft)) == draft
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/23", "neskit/18"))
+        restore(serialize(draft).replace("neskit/24", "neskit/18"))
     assert (
         "position='right', align='center', weight=700, radius=18, border='#123ABC'"
         in python_source(draft)
@@ -129,7 +129,7 @@ def test_container_bindings_and_export():
     draft = Draft((group, count, action, Block("text", "Outside")), columns=2)
     assert restore(serialize(draft)) == draft
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/23", "neskit/19"))
+        restore(serialize(draft).replace("neskit/24", "neskit/19"))
     with pytest.raises(ValueError):
         draft.place(0, "card")
     with pytest.raises(ValueError):
@@ -165,6 +165,26 @@ def test_linked_chart_moves_and_legacy_drafts():
         Draft((Block("chart", "Plan", "A:20", source=1),))
 
 
+def test_formula_references():
+    total = Block("formula", "Materials", "*", text_refs=("people", "items"))
+    people = Block("slider", "People", "8", uid="people")
+    items = Block("counter", "Items", "3", uid="items")
+    draft = Draft((total, people, items)).reorder(1, 2)
+    assert restore(serialize(draft)) == draft
+    assert (
+        "nk.bind_formula(text_1, 'Materials', '*', value_3, value_2)"
+        in python_source(draft)
+    )
+    with pytest.raises(ValueError):
+        restore(serialize(draft).replace("neskit/24", "neskit/23"))
+    with pytest.raises(ValueError):
+        Draft((total, people, Block("text_input", "Items", uid="items")))
+    with pytest.raises(ValueError):
+        Block("formula", "Unsupported", "**", text_refs=("people", "items"))
+    with pytest.raises(ValueError):
+        draft.reorder(1, None)
+
+
 def test_live_text_forward_refs_and_copies():
     draft = Draft(
         (
@@ -185,7 +205,7 @@ def test_live_text_forward_refs_and_copies():
     with pytest.raises(ValueError):
         draft.reorder(2, None)
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/23", "neskit/22"))
+        restore(serialize(draft).replace("neskit/24", "neskit/22"))
     with pytest.raises(ValueError):
         Draft((Block("text", "{1}", text_refs=("missing",)),))
     with pytest.raises(ValueError):
@@ -204,7 +224,7 @@ def test_conditional_layout():
     assert draft.reorder(2, 0).blocks[2].condition_uid == "name"
     compile(python_source(draft), "app.py", "exec")
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/23", "neskit/21"))
+        restore(serialize(draft).replace("neskit/24", "neskit/21"))
     with pytest.raises(ValueError):
         draft.reorder(2, None)
     with pytest.raises(ValueError):
@@ -238,7 +258,7 @@ def test_visual_actions_and_routes():
     assert "block_2.set_visibility(False)" in code
     assert "app.navigate('/more')" in code
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/23", "neskit/20"))
+        restore(serialize(draft).replace("neskit/24", "neskit/20"))
     with pytest.raises(ValueError):
         serialize(draft.screen(0))
     with pytest.raises(ValueError):
@@ -280,6 +300,8 @@ def test_builder_round_trip(tmp_path):
                 v[1],
                 v[2],
                 source=list(TOOLS).index("slider") + 2 if k == "action" else 0,
+                uid=k,
+                text_refs=("slider", "counter") if k == "formula" else (),
             )
             for k, v in TOOLS.items()
         ),

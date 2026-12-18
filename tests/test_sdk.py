@@ -21,6 +21,23 @@ def test_text_substitutions_are_literal_and_detachable():
         nk.bind_text(summary, "{1}", summary)
 
 
+def test_formula_updates_and_recovers():
+    a, b, out = nk.State(8), nk.State(0), nk.State("")
+    cancel = nk.bind_formula(out, "Ratio", "/", a, b)
+    assert out.get() == "Ratio: —"
+    b.set(3)
+    assert out.get() == "Ratio: 2.67"
+    a.set(6)
+    assert out.get() == "Ratio: 2"
+    cancel()
+    b.reset()
+    assert out.get() == "Ratio: 2"
+    for symbol, expected in [("+", 12), ("-", 0), ("*", 36)]:
+        detach = nk.bind_formula(out, "Value", symbol, a, a)
+        assert out.get() == f"Value: {expected}"
+        detach()
+
+
 def test_subscriptions():
     value = nk.State(3)
     seen = []

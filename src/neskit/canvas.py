@@ -277,7 +277,7 @@ class Canvas:
             )
             return
         if mode == "tool" and value in TOOLS:
-            if value == "action":
+            if value in ("action", "formula"):
                 self.edit(value, None, at, parent)
                 return
             _, label, setting, _ = TOOLS[value]
