@@ -212,6 +212,28 @@ def main():
                 assert page.evaluate(
                     "document.documentElement.scrollWidth <= innerWidth"
                 )
+                for path, language in (("ru", "ru"), ("builder", "en")):
+                    page.goto(f"{base}{path}/#workshop")
+                    demo = page.locator(".workshop")
+                    expect(demo.locator("output")).to_have_text("24")
+                    demo.locator("[data-group]").click()
+                    expect(demo.locator("output")).to_have_text("64")
+                    demo.locator("input").first.fill("10")
+                    expect(demo.locator("output")).to_have_text("40")
+                    expect(demo.locator("[data-note]")).to_contain_text("10")
+                    assert page.evaluate(
+                        "document.documentElement.scrollWidth <= innerWidth"
+                    )
+                    demo.locator("[data-reset]").click()
+                    expect(demo.locator("[data-note]")).to_be_hidden()
+                    expect(demo.locator("output")).to_have_text("24")
+                    with page.expect_download() as design:
+                        demo.get_by_text("draft.json", exact=False).click()
+                    workshop = restore(design.value.path().read_text())
+                    assert workshop.language == language
+                    with page.expect_download() as script:
+                        demo.get_by_text("app.py", exact=False).click()
+                    assert script.value.path().read_text() == python_source(workshop)
                 browser.close()
                 print(
                     "Docs: SDK catalog, demos, gallery, CLI, search and mobile width OK"

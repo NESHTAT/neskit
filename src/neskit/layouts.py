@@ -6,11 +6,13 @@ from importlib.resources import files
 
 from nicegui import ui
 
+from .block_style import BlockStyle
 from .builder import (
     TOOLS,
     Block,
     Draft,
     Page,
+    Step,
     actions_draft,
     api_draft,
     finance_draft,
@@ -23,34 +25,42 @@ from .i18n import RU, ru, switcher, t
 from .records_table import fields
 
 
-def local_example(draft: Draft) -> Draft:
+def local_example(draft: Draft, *, russian: bool | None = None) -> Draft:
     """Localize only new examples, never imported designs or stored database keys."""
-    if not ru():
+    if not (ru() if russian is None else russian):
         return draft
+
+    def translate_label(text: str) -> str:
+        return RU.get(text, text)
 
     def translate(blocks: tuple[Block, ...]) -> tuple[Block, ...]:
         result = []
         for b in blocks:
             value, binding = b.value, b.binding
             if b.kind == "sqlite":
-                value = ",".join(f"{t(k)}:{v}" for k, v in fields(value).items())
+                value = ",".join(
+                    f"{translate_label(k)}:{v}" for k, v in fields(value).items()
+                )
             elif b.kind in ("chart", "select"):
-                value = t(value)
+                value = translate_label(value)
             if binding and (
                 b.linked_uid or (b.source and blocks[b.source - 1].kind == "sqlite")
             ):
                 binding = replace(
-                    binding, group=t(binding.group), value=t(binding.value)
+                    binding,
+                    group=translate_label(binding.group),
+                    value=translate_label(binding.value),
                 )
             result.append(
                 replace(
                     b,
-                    label=t(b.label),
+                    label=translate_label(b.label),
+                    message=translate_label(b.message),
                     value=value,
                     binding=binding,
-                    stock=t(b.stock),
-                    price=t(b.price),
-                    cost=t(b.cost),
+                    stock=translate_label(b.stock),
+                    price=translate_label(b.price),
+                    cost=translate_label(b.cost),
                 )
             )
         return tuple(result)
@@ -58,10 +68,11 @@ def local_example(draft: Draft) -> Draft:
     return replace(
         draft,
         language="ru",
-        home=t(draft.home),
+        home=translate_label(draft.home),
         blocks=translate(draft.blocks),
         pages=tuple(
-            replace(p, name=t(p.name), blocks=translate(p.blocks)) for p in draft.pages
+            replace(p, name=translate_label(p.name), blocks=translate(p.blocks))
+            for p in draft.pages
         ),
     )
 
@@ -288,6 +299,54 @@ def budget() -> Draft:
     )
 
 
+def workshop() -> Draft:
+    return Draft(
+        (
+            Block("title", "Pottery workshop", uid="title"),
+            Block("slider", "Participants", "8", uid="people"),
+            Block("slider", "Portions per person", "3", uid="portions"),
+            Block(
+                "formula",
+                "Clay portions",
+                "*",
+                uid="total",
+                text_refs=("people", "portions"),
+                style=BlockStyle(
+                    background="#eaf0ff",
+                    color="#1745df",
+                    size=24,
+                    weight=600,
+                    padding=18,
+                    radius=14,
+                ),
+            ),
+            Block(
+                "action",
+                "Large group",
+                "show:hidden",
+                source=7,
+                uid="group",
+                steps=(Step("people", "set:16"), Step("portions", "set:4")),
+                message="Group settings applied",
+            ),
+            Block(
+                "action",
+                "Reset workshop",
+                "reset",
+                source=2,
+                uid="reset",
+                steps=(Step("portions", "reset"), Step("note", "hide")),
+            ),
+            Block(
+                "text",
+                "Set out {1} aprons and tool kits.",
+                uid="note",
+                text_refs=("people",),
+            ),
+        )
+    )
+
+
 @dataclass(frozen=True)
 class Layout:
     name: str
@@ -297,6 +356,12 @@ class Layout:
 
 
 LAYOUTS = {
+    "workshop": Layout(
+        "Pottery workshop",
+        "Calculate clay portions with two sliders and change both with one button.",
+        "керамика глина мастерская калькулятор формулы действия кнопки",
+        workshop,
+    ),
     "order-insights": Layout(
         "Order insights",
         "Enter orders on one page and review two linked charts on another.",
@@ -410,6 +475,7 @@ def gallery() -> None:
                     name: t(name)
                     for name in [
                         "All layouts",
+                        "Formulas",
                         "Multi-page",
                         "Linked pages",
                         "SQLite",
@@ -438,6 +504,7 @@ def gallery() -> None:
             if draft.links():
                 features.add("Linked pages")
             for name, component in (
+                ("Formulas", "formula"),
                 ("SQLite", "sqlite"),
                 ("API", "api"),
                 ("Reports", "table"),

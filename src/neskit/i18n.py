@@ -62,6 +62,16 @@ def switcher() -> None:
 
 
 RU = {
+    "Pottery workshop": "Мастерская керамики",
+    "Calculate clay portions with two sliders and change both with one button.": "Рассчитайте запас глины двумя ползунками и измените оба значения одной кнопкой.",
+    "Participants": "Участников",
+    "Portions per person": "Порций на человека",
+    "Clay portions": "Всего порций глины",
+    "Large group": "Большая группа",
+    "Reset workshop": "Сбросить настройки",
+    "Group settings applied": "Настройки группы применены",
+    "Set out {1} aprons and tool kits.": "Подготовьте фартуки и инструменты для группы из {1} человек.",
+    "Formulas": "Формулы",
     "Invalid action step.": "Проверьте шаги: используйте целое число от 0 до 9999.",
     "Formula": "Формула",
     "Result": "Результат",
