@@ -62,6 +62,7 @@ def switcher() -> None:
 
 
 RU = {
+    "Invalid action step.": "Проверьте шаги: используйте целое число от 0 до 9999.",
     "Formula": "Формула",
     "Result": "Результат",
     "Operation": "Действие",

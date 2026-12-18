@@ -316,6 +316,45 @@ def test_api_builder(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_action_sequence(page):
+    page.set_default_timeout(8000)
+    page.goto(page.url + "builder?example=blank")
+    preview = page.locator(".builder-preview")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    def choose(label, value):
+        page.get_by_role("combobox", name=label, exact=True).click()
+        page.get_by_role("option", name=value, exact=True).click()
+        expect(page.get_by_role("option")).to_have_count(0)
+
+    for kind in ("Slider", "Counter"):
+        click(kind)
+        click("Add block")
+        expect(page.get_by_role("dialog")).to_be_hidden()
+    click("Action button")
+    page.get_by_label("Label", exact=True).fill("Prepare")
+    click("Add step")
+    choose("Step target", "2 · Reviews")
+    page.get_by_label("Step amount").fill("3")
+    page.get_by_label("Message after actions").fill("Ready now")
+    click("Add block")
+    preview.get_by_role("button", name="Prepare").click()
+    expect(preview).to_contain_text("Capacity: 60")
+    expect(preview).to_contain_text("Reviews: 3")
+    expect(page.get_by_text("Ready now", exact=True)).to_be_visible()
+    page.locator(".builder-line").last.locator(".edit-block").click()
+    expect(page.get_by_label("Step amount")).to_have_value("3")
+    click("Remove step")
+    click("Apply")
+    expect(page.get_by_role("dialog")).to_be_hidden()
+    preview.get_by_role("button", name="Prepare").click()
+    expect(preview).to_contain_text("Capacity: 60")
+    expect(preview).to_contain_text("Reviews: 0")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_builder_actions(page):
     page.set_default_timeout(6000)
     page.locator('a[href="/builder"]').click()

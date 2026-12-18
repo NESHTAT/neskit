@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from .revisions import History, Revision
 
 LIMIT = 24
-VERSION = 24
+VERSION = 25
 FORMAT = f"neskit/{VERSION}"
 TABLES = ("table", "sqlite", "api")
 PAGE_LIMIT = 8
@@ -101,6 +101,126 @@ def _compact_slots(text: str, refs: list[str]) -> tuple[str, tuple[str, ...]]:
 
 
 @dataclass(frozen=True)
+class Step:
+    target: str
+    value: str
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.target, str)
+            or not self.target
+            or not isinstance(self.value, str)
+            or (
+                self.value not in VISIBILITY
+                and self.value != "reset"
+                and not re.fullmatch(
+                    r"(add|subtract|set):(0|[1-9][0-9]{0,3})", self.value
+                )
+            )
+        ):
+            raise ValueError("Invalid action step.")
+
+
+def _step_editor(
+    blocks: tuple["Block", ...],
+    options: dict[str, str],
+    visual: dict[int, str],
+    numeric: dict[int, str],
+    existing: "Block | None",
+) -> Callable[[], tuple[tuple[Step, ...], str]]:
+    choices = {k: v for k, v in options.items() if k != "page"}
+    rows: list[tuple[ui.select, ui.select, ui.input]] = []
+    panel = ui.column().classes("w-full gap-2")
+
+    def append(step: Step | None = None) -> None:
+        if len(rows) >= 4 or not choices:
+            return
+        mode, _, amount = (
+            step.value.partition(":") if step else (next(iter(choices)), "", "1")
+        )
+        initial = next(
+            (i for i in visual if step and blocks[i - 1].uid == step.target), None
+        )
+        with panel, ui.column().classes("w-full gap-2 border rounded-lg p-3") as row:
+            with ui.row().classes("w-full items-center no-wrap"):
+                op = (
+                    ui.select(
+                        choices,
+                        label=t("Next action", "Следующее действие"),
+                        value=mode,
+                    )
+                    .props("outlined dense")
+                    .classes("grow")
+                )
+
+                def remove() -> None:
+                    rows.remove((op, target, number))
+                    row.delete()
+                    add.enable()
+
+                ui.button(icon="delete_outline", on_click=remove).props(
+                    f'flat round aria-label="{t("Remove step", "Удалить шаг")}"'
+                )
+            available = visual if mode in VISIBILITY else numeric
+            target = (
+                ui.select(
+                    available,
+                    label=t("Step target", "Блок для действия"),
+                    value=initial or next(iter(available)),
+                )
+                .props("outlined dense")
+                .classes("w-full")
+            )
+            number = (
+                ui.input(t("Step amount", "Значение шага"), value=amount or "1")
+                .props("outlined dense maxlength=4 inputmode=numeric")
+                .classes("w-full")
+            )
+
+            def configure() -> None:
+                available = visual if op.value in VISIBILITY else numeric
+                target.set_options(
+                    available,
+                    value=target.value
+                    if target.value in available
+                    else next(iter(available)),
+                )
+                number.set_visibility(op.value in ("set", "add", "subtract"))
+
+            op.on_value_change(configure)
+            configure()
+            rows.append((op, target, number))
+            if len(rows) == 4:
+                add.disable()
+
+    add = ui.button(
+        t("Add step", "Добавить шаг"), icon="add", on_click=lambda: append()
+    ).props("flat no-caps")
+    if existing:
+        for step in existing.steps:
+            append(step)
+    notice = (
+        ui.input(
+            t("Message after actions", "Сообщение после действий"),
+            value=existing.message if existing else "",
+        )
+        .props("outlined maxlength=160")
+        .classes("w-full")
+    )
+
+    def read() -> tuple[tuple[Step, ...], str]:
+        result = []
+        for op, target, number in rows:
+            value = op.value
+            if value in ("add", "subtract", "set"):
+                value += ":" + number.value.strip()
+            result.append(Step(blocks[target.value - 1].uid, value))
+        return tuple(result), notice.value.strip()
+
+    return read
+
+
+@dataclass(frozen=True)
 class Block:
     kind: str
     label: str
@@ -120,6 +240,8 @@ class Block:
     container_uid: str = ""
     when: str = ""
     text_refs: tuple[str, ...] = ()
+    steps: tuple[Step, ...] = ()
+    message: str = ""
 
     @property
     def condition_uid(self) -> str:
@@ -227,6 +349,19 @@ class Block:
                 raise ValueError("Choose two numeric fields.")
         elif self.text_refs:
             _check_slots(self.label, len(self.text_refs))
+        if (
+            not isinstance(self.steps, tuple)
+            or len(self.steps) > 4
+            or not all(isinstance(s, Step) for s in self.steps)
+            or not isinstance(self.message, str)
+            or len(self.message) > 160
+            or not self.message.isprintable()
+            or (
+                (self.steps or self.message)
+                and (self.kind != "action" or self.destination)
+            )
+        ):
+            raise ValueError("Invalid action step.")
         if self.kind == "action":
             if self.binding or bool(self.source) == bool(self.destination):
                 raise ValueError("Choose an action target.")
@@ -316,6 +451,55 @@ class Block:
         operation, _, amount = self.value.partition(":")
         return operation, int(amount) if amount.isdecimal() else 0
 
+    def sequence(self, positions: dict[str, int]) -> list["Block"]:
+        return [
+            self,
+            *(
+                replace(
+                    self,
+                    source=positions[s.target],
+                    value=s.value,
+                    steps=(),
+                    message="",
+                )
+                for s in self.steps
+            ),
+        ]
+
+    def change(self, target: nk.State[int], target_kind: str) -> None:
+        operation, amount = self.action()
+        if operation == "reset":
+            target.reset()
+        elif operation == "set":
+            target.set(amount)
+        elif operation == "subtract":
+            target.update(lambda n: max(0, n - amount))
+        elif target_kind in COUNTERS:
+            target.update(lambda n: n + amount)
+        else:
+            target.update(lambda n: min(100, n + amount))
+
+    def statement(self, target_kind: str) -> str:
+        operation, amount = self.action()
+        if self.destination:
+            return f"app.navigate({self.destination!r})"
+        if operation in VISIBILITY:
+            target = f"block_{self.source}"
+            visible = (
+                f"not {target}.visible"
+                if operation == "toggle"
+                else str(operation == "show")
+            )
+            return f"{target}.set_visibility({visible})"
+        add = f"n + {amount}" if target_kind in COUNTERS else f"min(100, n + {amount})"
+        call = {
+            "add": f"update(lambda n: {add})",
+            "subtract": f"update(lambda n: max(0, n - {amount}))",
+            "set": f"set({amount})",
+            "reset": "reset()",
+        }[operation]
+        return f"value_{self.source}.{call}"
+
     def options(self) -> list[str]:
         if self.kind == "sqlite":
             return list(fields(self.value))
@@ -339,20 +523,9 @@ class Block:
         target_kind: str = "",
     ) -> None:
         if self.kind == "action":
-            operation, amount = self.action()
 
             def click() -> None:
-                target = controls[self.source]
-                if operation == "reset":
-                    target.reset()
-                elif operation == "set":
-                    target.set(amount)
-                elif operation == "subtract":
-                    target.update(lambda n: max(0, n - amount))
-                elif target_kind in COUNTERS:
-                    target.update(lambda n: n + amount)
-                else:
-                    target.update(lambda n: min(100, n + amount))
+                self.change(controls[self.source], target_kind)
 
             nk.button(self.label, click)
         elif self.kind == "chart":
@@ -385,33 +558,7 @@ class Block:
         self, index: int, target_kind: str = "", *, language: str = "en"
     ) -> list[str]:
         if self.kind == "action":
-            operation, amount = self.action()
-            if self.destination:
-                return [
-                    f"nk.button({self.label!r}, lambda: app.navigate({self.destination!r}))"
-                ]
-            if operation in VISIBILITY:
-                target = f"block_{self.source}"
-                visible = (
-                    f"not {target}.visible"
-                    if operation == "toggle"
-                    else str(operation == "show")
-                )
-                return [
-                    f"nk.button({self.label!r}, lambda: {target}.set_visibility({visible}))"
-                ]
-            add = (
-                f"n + {amount}"
-                if target_kind in COUNTERS
-                else f"min(100, n + {amount})"
-            )
-            call = {
-                "add": f"update(lambda n: {add})",
-                "subtract": f"update(lambda n: max(0, n - {amount}))",
-                "set": f"set({amount})",
-                "reset": "reset()",
-            }[operation]
-            return [f"nk.button({self.label!r}, lambda: value_{self.source}.{call})"]
+            return [f"nk.button({self.label!r}, lambda: {self.statement(target_kind)})"]
         if self.kind in TABLES:
             return [f"data_{index}.table(title={self.label!r})"]
         if self.binding:
@@ -590,6 +737,20 @@ class Draft:
             raise ValueError("Duplicate block ID")
         containers = {b.uid for b in self.blocks if b.kind == "container"}
         by_id = {b.uid: b for b in self.blocks}
+        for b in self.blocks:
+            for step in b.steps:
+                target = by_id.get(step.target)
+                if not target or target.uid == b.uid:
+                    raise ValueError("Choose a different target block.")
+                if step.value not in VISIBILITY:
+                    if target.kind not in SOURCES:
+                        raise ValueError("Choose a slider, progress control or counter")
+                    if (
+                        step.value.startswith("set:")
+                        and int(step.value[4:]) > 100
+                        and target.kind not in COUNTERS
+                    ):
+                        raise ValueError("Set a percentage from 0 to 100")
         manual = self.visibility_targets()
         checked: set[str] = set()
 
@@ -681,7 +842,11 @@ class Draft:
     def visibility_targets(self) -> dict[int, bool]:
         """A show or toggle button may request a hidden initial state."""
         visible: dict[int, bool] = {}
+        positions = {b.uid: i for i, b in enumerate(self.blocks, 1)}
         for b in self.blocks:
+            for step in b.steps:
+                if step.value in VISIBILITY:
+                    visible.setdefault(positions[step.target], True)
             if b.kind == "action" and b.value in VISUAL_ACTIONS:
                 visible[b.source] = visible.get(
                     b.source, True
@@ -704,6 +869,9 @@ class Draft:
             replace(
                 b,
                 uid=ids[b.uid],
+                steps=tuple(
+                    replace(s, target=ids.get(s.target, s.target)) for s in b.steps
+                ),
                 text_refs=tuple(ids.get(uid, uid) for uid in b.text_refs),
                 when=b.when.partition(":")[0] + ":" + ids[b.condition_uid]
                 if b.condition_uid in ids
@@ -838,16 +1006,28 @@ class Draft:
                     nk.button(block.label, open_page)
                     decorate(index, frame)
                     return
-                if block.kind == "action" and block.value in VISUAL_ACTIONS:
+                if block.kind == "action":
+                    actions = block.sequence(
+                        {b.uid: j for j, b in enumerate(self.blocks, 1)}
+                    )
 
                     def switch() -> None:
-                        target = frames[block.source]
-                        operation, _ = block.action()
-                        target.set_visibility(
-                            not target.visible
-                            if operation == "toggle"
-                            else operation == "show"
-                        )
+                        for action in actions:
+                            if action.value in VISUAL_ACTIONS:
+                                target = frames[action.source]
+                                operation, _ = action.action()
+                                target.set_visibility(
+                                    not target.visible
+                                    if operation == "toggle"
+                                    else operation == "show"
+                                )
+                            else:
+                                action.change(
+                                    controls[action.source],
+                                    self.blocks[action.source - 1].kind,
+                                )
+                        if block.message:
+                            ui.notify(block.message)
 
                     nk.button(block.label, switch)
                     decorate(index, frame)
@@ -1022,7 +1202,16 @@ def _page_body(draft: Draft, links: dict[str, tuple[Page, Block]]) -> str:
                 lines.append(f"{indent}    pass")
             return
         target_kind = blocks[block.source - 1].kind if block.source else ""
-        if block.text_refs:
+        if block.steps or block.message:
+            lines.append(f"{indent}def click_{i}():")
+            for action in block.sequence({b.uid: j for j, b in enumerate(blocks, 1)}):
+                lines.append(
+                    f"{indent}    {action.statement(blocks[action.source - 1].kind)}"
+                )
+            if block.message:
+                lines.append(f"{indent}    ui.notify({block.message!r})")
+            lines.append(f"{indent}nk.button({block.label!r}, click_{i})")
+        elif block.text_refs:
             lines.extend(
                 [f'{indent}text_{i} = nk.State("")', f"{indent}nk.text(text_{i})"]
             )
@@ -1082,6 +1271,8 @@ def python_source(draft: Draft) -> str:
     )
     grid = any(p.columns > 1 and p.blocks for p in screens)
     imports = ""
+    if any(b.message for p in screens for b in p.blocks):
+        imports += "\nfrom nicegui import ui"
     if any(b.kind == "sqlite" for p in screens for b in p.blocks):
         imports += (
             "\nfrom pathlib import Path\nfrom neskit.records_table import RecordsTable"
@@ -1094,6 +1285,7 @@ def python_source(draft: Draft) -> str:
         b.when
         or b.style != BlockStyle()
         or (b.kind == "action" and b.value in VISUAL_ACTIONS)
+        or any(step.value in VISIBILITY for step in b.steps)
         for p in screens
         for b in p.blocks
     ):
@@ -1130,6 +1322,10 @@ def _items(draft: Draft) -> list[dict]:
     default_style = BlockStyle()
     for block in draft.blocks:
         item = asdict(block)
+        if not block.steps:
+            item.pop("steps")
+        if not block.message:
+            item.pop("message")
         if not block.text_refs:
             item.pop("text_refs")
         if not block.when:
@@ -1203,6 +1399,10 @@ def restore(raw: str) -> Draft:
                 raise ValueError
             if not all(isinstance(item, dict) for item in items):
                 raise ValueError
+            if version < 25 and any(
+                "steps" in item or "message" in item for item in items
+            ):
+                raise ValueError
             if version < 24 and any(item.get("kind") == "formula" for item in items):
                 raise ValueError
             if version < 23 and any("text_refs" in item for item in items):
@@ -1258,6 +1458,10 @@ def restore(raw: str) -> Draft:
                 return tuple(Block(**item) for item in items)
             positions = {item["uid"]: i for i, item in enumerate(items, 1)}
             for item in items:
+                if "steps" in item:
+                    if not isinstance(item["steps"], list) or len(item["steps"]) > 4:
+                        raise ValueError
+                    item["steps"] = tuple(Step(**s) for s in item["steps"])
                 if "text_refs" in item:
                     if not isinstance(item["text_refs"], list):
                         raise ValueError
@@ -1779,6 +1983,7 @@ def builder(
             operation: ui.select | None = None
             destination: ui.select | None = None
             initially_hidden: ui.checkbox | None = None
+            read_steps: Callable[[], tuple[tuple[Step, ...], str]] | None = None
             link: ui.select | None = None
             schema = schema_editor(value) if kind == "sqlite" else None
             parent_choice = None
@@ -1948,6 +2153,15 @@ def builder(
                     )
                 ).classes("ok-muted")
 
+                with ui.column().classes("w-full gap-2") as sequence_panel:
+                    read_steps = _step_editor(
+                        blocks,
+                        options,
+                        visual_targets,
+                        targets,
+                        blocks[index] if index is not None else None,
+                    )
+
                 def configure_action() -> None:
                     assert (
                         operation
@@ -1957,6 +2171,7 @@ def builder(
                         and initially_hidden
                     )
                     mode = operation.value
+                    sequence_panel.set_visibility(mode != "page")
                     current = visual_targets if mode in VISIBILITY else targets
                     if mode != "page":
                         link.set_options(
@@ -2303,6 +2518,11 @@ def builder(
                         refs: tuple[str, ...] = (left_field.value, right_field.value)
                     else:
                         text, refs = _compact_slots(caption.value.strip(), text_refs)
+                    steps, notice = (
+                        read_steps()
+                        if read_steps and operation and operation.value != "page"
+                        else ((), "")
+                    )
                     item = Block(
                         kind,
                         text,
@@ -2328,6 +2548,8 @@ def builder(
                         placement.value if placement else "",
                         condition.value if condition else "",
                         refs,
+                        steps,
+                        notice,
                     )
                     i = len(blocks) if index is None else index
                     new = replace(draft, blocks=(*blocks[:i], item, *blocks[i + 1 :]))
@@ -2429,6 +2651,10 @@ def builder(
                     t("Show when", "Показывать, когда")
                     + ": "
                     + condition_options(i)[item.when]
+                )
+            if item.steps or item.message:
+                ui.icon("playlist_play").tooltip(
+                    t("Actions", "Действия") + f": {1 + len(item.steps)}"
                 )
             if item.destination:
                 ui.icon("link").tooltip(

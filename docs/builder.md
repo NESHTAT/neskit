@@ -23,7 +23,7 @@ Containers cannot contain other containers.
 **Duplicate** copies the entire group and reconnects internal actions and
 charts to the new blocks. It copies layout, not stored records. Removing
 a container keeps its children on the page. Exported Python uses `nk.card`
-and `nk.grid`. Drafts saved in `neskit/24` require a45 or later.
+and `nk.grid`. Drafts saved in `neskit/25` require a46 or later.
 
 ```python
 with nk.card("Weekly plan", responsive=True):
@@ -72,6 +72,17 @@ Export uses `State.subscribe` to apply the initial value and subsequent
 changes. Visibility is a display rule, not validation or access control.
 
 ## Button events
+
+To prepare a workshop in one click, add two sliders and a text reminder.
+Add an **Action button**, choose **Show block**, select the reminder and
+enable **Start with target hidden**. Click **Add step** twice. Set the first
+slider to 8 and the second to 3 using **Set value**. Enter `Workshop ready`
+under **Message after actions**. The steps run from top to bottom before
+the confirmation appears.
+
+Each button supports one main action and up to four additional steps.
+Navigation is a separate single action. Use **Remove step** to delete
+an extra action before removing its target.
 
 Add a text input and choose **Action button → On click → Toggle visibility**.
 Choose the input under **Target block**, enable **Start with target hidden**
