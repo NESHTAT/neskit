@@ -12,6 +12,7 @@ class FixtureServer(ThreadingHTTPServer):
         self.payloads = []
         self.third_request = threading.Event()
         self.disconnected = threading.Event()
+        self.finish_turn = threading.Event()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -84,6 +85,10 @@ class Handler(BaseHTTPRequestHandler):
             if prompt == "retry" and len(self.server.payloads) == 2:
                 packet({"error": {"message": "synthetic failure"}})
                 return
+            if prompt == "pause for sibling":
+                packet({"choices": [{"delta": {"content": "progress "}}]})
+                if not self.server.finish_turn.wait(timeout=15):
+                    return
             tokens = (
                 ["**Test** ", f"turn {len(data['messages']) // 2 + 1}"]
                 if prompt != "slow"
