@@ -1,6 +1,6 @@
 site_name: Neskit × НЕШТАТ
 site_description: Build event-driven Python tools on your own machine.
-site_url: https://neshtat.github.io/neskit/
+site_url: https://neskit.neshtat.ru/
 theme:
   name: null
   custom_dir: docs/overrides

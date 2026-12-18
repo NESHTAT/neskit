@@ -347,7 +347,10 @@ def test_builder_actions(page):
     expect(page.get_by_text("Set a percentage from 0 to 100")).to_be_visible()
     page.get_by_label("Amount", exact=True).fill("50")
     click("Add block")
+    expect(page.get_by_role("dialog")).to_be_hidden()
+    expect(page.locator(".builder-line").last).to_contain_text("Half plan")
     page.locator(".handle").last.drag_to(page.locator(".builder-line").first)
+    expect(page.locator(".builder-line").first).to_contain_text("Half plan")
     preview.get_by_role("button", name="Half plan").click()
     expect(preview.get_by_text("Target: 50")).to_be_visible()
     with page.expect_download() as downloaded:
@@ -732,7 +735,9 @@ def test_canvas_design(page):
     expect(width).not_to_have_value("80")
     assert 25 <= int(width.input_value()) < 80
     page.get_by_role("button", name="Copy style", exact=True).click()
+    expect(page.get_by_text("Style copied", exact=True)).to_be_visible()
     boxes.nth(1).click()
+    expect(page.locator(".builder-inspect")).to_contain_text("Project brief")
     page.get_by_role("button", name="Paste style", exact=True).click()
     expect(boxes.nth(1)).to_have_css("border-radius", "18px")
     expect(boxes.nth(1)).to_have_text("Project brief")
@@ -1553,6 +1558,13 @@ def test_studio(page):
     expect(panel).to_have_css("border-radius", "20px")
     page.get_by_text("Import theme JSON", exact=True).click()
     source = page.get_by_label("Theme JSON", exact=True)
+    # The expansion moves the button until Quasar finishes opening it.
+    expect(source).to_be_visible()
+    source.evaluate("""el => Promise.allSettled(
+        el.closest('.q-expansion-item').getAnimations({subtree:true})
+          .filter(a => a.effect.getTiming().iterations !== Infinity)
+          .map(a => a.finished)
+    )""")
     source.fill('{"radius": -1}')
     apply = page.get_by_role("button", name="Apply JSON")
     apply.click()
