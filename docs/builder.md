@@ -4,6 +4,17 @@ Build a Python app with up to eight pages and export it as one `app.py`.
 Run `neskit workspace --open` and choose **Builder**. You can also open
 **App builder** from `neskit studio --open` for a file-only workflow.
 
+## Pottery workshop { #workshop }
+
+How much clay does the group need? Move either slider or choose **Large group**
+to change both values and reveal a live checklist.
+
+<!-- workshop -->
+
+Download the original 8 × 3 example. Open `draft.json` with **Load draft**
+in Builder or run `neskit dev app.py`. The same example is available in
+**Builder layouts → Formulas**.
+
 ## Group components in a container
 
 1. Choose **Blank canvas → Container**. Name the card `Weekly plan`, set

@@ -20,6 +20,10 @@
   <link rel="stylesheet" href="{{ 'motion.css' | url }}">
   <script>try { if (localStorage.getItem('neskit.theme') !== 'dark') document.documentElement.dataset.light = ''; } catch {}</script>
   <script src="{{ 'site.js' | url }}?v=motion4" defer></script>
+  {% if page.file.src_uri in ['builder.md', 'ru.md'] %}
+  <link rel="stylesheet" href="{{ 'workshop.css' | url }}">
+  <script src="{{ 'workshop.js' | url }}" defer></script>
+  {% endif %}
   {% if not page.url %}
   <link rel="stylesheet" href="showcase.css?v=2">
   <script src="showcase.js?v=2" defer></script>

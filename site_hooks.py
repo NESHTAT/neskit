@@ -10,6 +10,8 @@ from textwrap import indent
 from mkdocs.structure.files import File
 
 import neskit as nk
+from neskit.builder import python_source, serialize
+from neskit.layouts import local_example, workshop
 from neskit.starters import CATALOG, source
 
 GROUPS = {
@@ -425,6 +427,17 @@ def on_files(files, config):
         )
     )
     files.append(File.generated(config, "downloads/ledger.csv", content=SAMPLE))
+    for language in ("en", "ru"):
+        draft = local_example(workshop(), russian=language == "ru")
+        for name, content in (
+            ("app.py", python_source(draft)),
+            ("draft.json", serialize(draft)),
+        ):
+            files.append(
+                File.generated(
+                    config, f"downloads/workshop/{language}/{name}", content=content
+                )
+            )
     config.extra["sdk_version"] = nk.__version__
     names = [name for group, _ in GROUPS.values() for name in group.split()]
     if sorted(names) != sorted(nk.__all__) or set(names) != set(ENTRIES):
@@ -520,7 +533,38 @@ def roadmap(ru: bool) -> str:
     return "\n".join(parts) + "</div>"
 
 
+def workshop_demo(russian: bool) -> str:
+    draft = local_example(workshop(), russian=russian)
+    blocks = {b.uid: b for b in draft.blocks}
+    group = blocks["group"]
+    preset = {s.target: int(s.value.split(":")[1]) for s in group.steps}
+    controls = ""
+    for uid in ("people", "portions"):
+        b = blocks[uid]
+        controls += f"""<label for="workshop-{uid}">{escape(b.label)} <span aria-hidden="true">{b.value}</span></label>
+<input id="workshop-{uid}" type="range" min="0" max="100" value="{b.value}" data-preset="{preset[uid]}">
+"""
+    total = int(blocks["people"].value) * int(blocks["portions"].value)
+    download = "Скачать" if russian else "Download"
+    return f"""<div class="workshop">
+{controls}<div class="workshop-total">{escape(blocks["total"].label)} <output for="workshop-people workshop-portions">{total}</output></div>
+<div class="workshop-actions">
+<button type="button" data-group>{escape(group.label)}</button>
+<button type="button" data-reset>{escape(blocks["reset"].label)}</button>
+</div>
+<div role="status" hidden data-note="{escape(blocks["note"].label)}"></div>
+<div class="workshop-actions">
+<a href="../downloads/workshop/{draft.language}/app.py" download>{download} app.py</a>
+<a href="../downloads/workshop/{draft.language}/draft.json" download>{download} draft.json</a>
+</div>
+</div>"""
+
+
 def on_page_markdown(markdown, page, **kwargs):
+    if page.file.src_uri in ("builder.md", "ru.md"):
+        return markdown.replace(
+            "<!-- workshop -->", workshop_demo(page.file.src_uri == "ru.md")
+        )
     if page.file.src_uri in ("roadmap.md", "ru/roadmap.md"):
         return markdown.replace(
             "<!-- roadmap -->", roadmap(page.file.src_uri.startswith("ru/"))

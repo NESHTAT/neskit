@@ -1344,6 +1344,29 @@ def test_keyboard_pilot(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_workshop_layout(page):
+    page.set_default_timeout(8000)
+    page.goto(page.url + "layouts?lang=ru")
+    page.get_by_role("combobox", name="Возможности").click()
+    page.get_by_role("option", name="Формулы").click()
+    expect(page.locator(".layout-card:visible")).to_have_count(1)
+    page.get_by_role("link", name="Открыть в конструкторе: Мастерская керамики").click()
+    preview = page.locator(".builder-preview")
+    expect(preview).to_contain_text("Всего порций глины: 24")
+    preview.get_by_role("button", name="Большая группа").click()
+    expect(preview).to_contain_text("Всего порций глины: 64")
+    expect(page.get_by_text("Настройки группы применены", exact=True)).to_be_visible()
+    preview.get_by_role("slider").first.press("ArrowRight")
+    expect(
+        preview.get_by_text("для группы из 17 человек.", exact=False)
+    ).to_be_visible()
+    expect(preview).to_contain_text("Всего порций глины: 68")
+    preview.get_by_role("button", name="Сбросить настройки").click()
+    expect(preview).to_contain_text("Всего порций глины: 24")
+    expect(preview.get_by_text("Подготовьте фартуки", exact=False)).to_be_hidden()
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_layout_gallery(page, tmp_path):
     from neskit.builder import restore
 

@@ -1,0 +1,17 @@
+.workshop {
+  display:grid;gap:12px;padding:clamp(16px,3vw,32px);margin:24px 0;
+  background:var(--box);border:1px solid var(--rule);border-radius:18px;
+  font:500 18px/1.45 system-ui,sans-serif;color:var(--fg);
+}
+.workshop label,.workshop-total,.workshop-actions {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+}
+.workshop label span,.workshop output {font-weight:650;font-variant-numeric:tabular-nums}
+.workshop input {width:100%;margin:0 0 6px;min-height:32px;accent-color:var(--mint)}
+.workshop-total {padding:12px 18px;background:var(--tint);color:var(--mint);border-radius:12px}
+.workshop output {font-size:32px}
+.workshop-actions {justify-content:flex-start;font-size:16px}
+.workshop button {padding:10px 16px;border:1px solid var(--rule);border-radius:10px}
+.workshop [data-group] {background:var(--fg);color:var(--bg)}
+.workshop button:hover {border-color:var(--mint);box-shadow:0 0 0 1px var(--mint)}
+.workshop a {padding:8px 0}

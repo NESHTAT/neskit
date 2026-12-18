@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a47 · Pottery workshop
+
+- Try a bilingual calculator on the documentation site and download its editable draft or Python app.
+- Open the same layout in Builder under the new Formulas filter.
+
 ## 0.1.0a46 · Button sequences
 
 - Run up to five ordered value and visibility actions on one click, with an optional confirmation message. Navigation remains a single action.
