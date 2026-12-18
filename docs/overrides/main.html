@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   {% set ru_card = not page.url or page.url.startswith('ru/') %}
-  {% set card_title = 'Neskit — визуальный конструктор веб-приложений на Python' if not page.url else page.title ~ ' · ' ~ config.site_name %}
-  {% set description = 'Соберите интерфейс из блоков, настройте действия и скачайте Python-код. Открытая платформа от НЕШТАТ.' if ru_card else config.site_description %}
+  {% set card_title = 'Neskit — веб-приложения на Python' if not page.url else page.title ~ ' · ' ~ config.site_name %}
+  {% set description = 'Соберите интерфейс из блоков, настройте действия и скачайте готовый Python-код.' if ru_card else config.site_description %}
   {% set image = config.site_url ~ ('screens/neskit-ru.png' if ru_card else 'screens/neskit.png') %}
   {% set alt = 'Neskit — веб-приложения на Python. Визуально и через код' if ru_card else 'Neskit — build web apps visually or in Python' %}
   <title>{{ card_title | e }}</title>
@@ -13,7 +13,7 @@
   <link rel="canonical" href="{{ page.canonical_url | e }}">
   <meta property="og:url" content="{{ page.canonical_url | e }}">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="{{ config.site_name | e }}">
+  <meta property="og:site_name" content="Neskit">
   <meta property="og:locale" content="{{ 'ru_RU' if ru_card else 'en_US' }}">
   <meta property="og:title" content="{{ card_title | e }}">
   <meta property="og:description" content="{{ description | e }}">
