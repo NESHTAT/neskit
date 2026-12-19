@@ -882,6 +882,19 @@ class Draft:
             for b in (self.blocks[i] for i in indices)
         )
 
+    def move_group(self, selected: set[str], at: int) -> "Draft":
+        """Insert siblings at a gap in the original order, keeping source links."""
+        moving = [i for i, b in enumerate(self.blocks) if b.uid in selected]
+        if (
+            len(moving) != len(selected)
+            or not 0 <= at <= len(self.blocks)
+            or len({self.blocks[i].container_uid for i in moving}) != 1
+        ):
+            raise ValueError("Select blocks in the same container.")
+        rest = [i for i in range(len(self.blocks)) if i not in moving]
+        gap = sum(i < at for i in rest)
+        return self._ordered(rest[:gap] + moving + rest[gap:])
+
     def reorder(self, start: int, end: int | None) -> "Draft":
         order = list(range(len(self.blocks)))
         old = order.pop(start)
@@ -893,6 +906,9 @@ class Draft:
             before = [i for i in order if i < start and i not in children]
             after = [i for i in order if i > start and i not in children]
             order = before + children + after
+        return self._ordered(order, self.blocks[old].uid if end is None else None)
+
+    def _ordered(self, order: list[int], removed: str | None = None) -> "Draft":
         positions = {
             previous + 1: current + 1 for current, previous in enumerate(order)
         }
@@ -903,8 +919,7 @@ class Draft:
                     self.blocks[i],
                     source=positions.get(self.blocks[i].source, 0),
                     container_uid=""
-                    if end is None
-                    and self.blocks[i].container_uid == self.blocks[old].uid
+                    if self.blocks[i].container_uid == removed
                     else self.blocks[i].container_uid,
                 )
                 for i in order
@@ -1805,6 +1820,7 @@ def builder(
         ):
             canvas.frames.clear()
             canvas.selected = ""
+            canvas.group.clear()
         datasets = page_data.get(path, {})
         project, active = new, index
         draft = project.screen(active)
@@ -2596,6 +2612,9 @@ def builder(
                 and 0 <= start < len(blocks)
             ):
                 moving = blocks[start]
+                if moving.uid in canvas.group:
+                    canvas.move_group(i + int(start < i), item.container_uid, item.uid)
+                    return
                 if moving.kind == "container" and item.container_uid:
                     return
                 try:
@@ -2639,6 +2658,7 @@ def builder(
                     e.dataTransfer.setData('application/x-neskit-canvas','move:{item.uid}');
                 }}""",
             )
+            canvas.selection_button(item.uid, i + 1)
             ui.button(item.label, on_click=lambda: edit(item.kind, i)).classes(
                 "edit-block"
             ).props("flat no-caps").tooltip(f"{t('Edit')} {t(TOOLS[item.kind][0])}")
@@ -3248,8 +3268,8 @@ def builder(
             outline = ui.column().classes("builder-list w-full gap-0")
             ui.label(
                 t(
-                    "Drag the handles to reorder. Right-click a block for more actions.",
-                    "Перетаскивайте блоки за маркеры. Для дополнительных действий нажмите правой кнопкой мыши.",
+                    "Shift-click blocks or use the selection buttons here. Drag a handle to move the selection.",
+                    "Выделите блоки через Shift + клик или кнопками в списке. Перетащите выделение за маркер.",
                 )
             ).classes("ok-muted text-sm")
             with ui.expansion(

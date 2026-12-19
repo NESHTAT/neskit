@@ -762,6 +762,50 @@ def test_container_canvas(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_group_selection(page):
+    page.set_viewport_size({"width": 1440, "height": 1200})
+    page.goto(page.url + "builder?example=workshop")
+    page.set_default_timeout(7000)
+    preview = page.locator(".builder-preview")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    title = preview.locator('[data-uid="title"]')
+    total = preview.locator('[data-uid="total"]')
+    title.click()
+    expect(preview.locator(".is-selected")).to_have_attribute("data-uid", "title")
+    total.click(modifiers=["Shift"])
+    expect(preview.locator(".grouped")).to_have_count(2)
+    click("75%")
+    expect(preview.locator('.grouped[style*="75%"]')).to_have_count(2)
+    click("Align right")
+    expect(preview.locator('.grouped[style*="margin-left"]')).to_have_count(2)
+    click("Move selection down")
+    lines = page.locator(".builder-line")
+    expect(lines.first).to_have_attribute("data-block", "people")
+    expect(lines.nth(3)).to_have_attribute("data-block", "title")
+    expect(lines.nth(4)).to_have_attribute("data-block", "total")
+    click("Undo")
+    expect(lines.first).to_have_attribute("data-block", "title")
+    click("Deselect all")
+    expect(preview.locator(".is-selected")).to_have_count(0)
+    click("Select block 2")
+    click("Select block 3")
+    expect(preview.locator(".grouped")).to_have_count(2)
+    click("Move selection up")
+    expect(lines.first).to_have_attribute("data-block", "people")
+    preview.locator('[data-uid="people"] .canvas-grab').drag_to(
+        total, target_position={"x": 12, "y": 8}
+    )
+    expect(lines.first).to_have_attribute("data-block", "title")
+    expect(lines.nth(1)).to_have_attribute("data-block", "people")
+    expect(lines.nth(2)).to_have_attribute("data-block", "portions")
+    preview.get_by_role("button", name="Large group").click()
+    expect(total).to_contain_text("64")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_device_layout(page):
     page.set_viewport_size({"width": 1440, "height": 1080})
     page.goto(page.url + "builder?example=workshop")

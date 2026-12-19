@@ -167,6 +167,32 @@ def test_linked_chart_moves_and_legacy_drafts():
         Draft((Block("chart", "Plan", "A:20", source=1),))
 
 
+def test_group_move_remaps_sources():
+    draft = Draft(
+        (
+            Block("slider", "People", "4", uid="people"),
+            Block("action", "Add", "add:1", source=1, uid="add"),
+            Block("counter", "Seats", "2", uid="seats"),
+            Block("formula", "Total", "*", uid="total", text_refs=("people", "seats")),
+        )
+    )
+    moved = draft.move_group({"seats", "people"}, 4)
+    assert [b.uid for b in moved.blocks] == ["add", "total", "people", "seats"]
+    assert moved.blocks[0].source == 3
+    assert restore(serialize(moved)) == moved
+    assert "value_3, value_4)" in python_source(moved)
+    with pytest.raises(ValueError):
+        draft.move_group({"people", "missing"}, 2)
+    nested = Draft(
+        (
+            Block("container", "Card", "1", uid="card"),
+            Block("text", "Inside", container_uid="card", uid="child"),
+        )
+    )
+    with pytest.raises(ValueError):
+        nested.move_group({"card", "child"}, 0)
+
+
 def test_device_overrides():
     style = BlockStyle(
         width=50,

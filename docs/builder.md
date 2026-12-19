@@ -493,6 +493,18 @@ for both settings on the selected device. Minimum height and other styles
 are shared. Exported apps select the layout by viewport width: phone up to
 600 px, tablet above 600 through 1024 px, desktop above 1024 px.
 
+## Select several blocks { #selection }
+
+Click a block, then Shift-click another block on the same level. For
+interactive controls or touch screens, use the selection buttons in
+**Layout**. Select blocks on the page or inside one container.
+
+Drag a selected handle or use **Move selection up** and **Move selection
+down**. The blocks move together in their original order, even when selected
+out of order. In **Properties**, choose a shared width or align the blocks
+for the active device. Each change takes one **Undo**. Press **Esc** or
+choose **Deselect all** to finish. Selection itself is not exported.
+
 ## Design on the canvas { #canvas }
 
 ![Selected heading with resize handles and style properties](screens/builder-canvas.png)
