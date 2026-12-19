@@ -14,6 +14,20 @@ def design(label):
     return Draft((Block("title", label),))
 
 
+def test_layers_are_local_and_conflict_checked(tmp_path):
+    store = History(tmp_path)
+    first = {"/": {"heading": {"name": "Private", "locked": True}}}
+    store.save_layers({}, first)
+    assert store.read_layers() == first
+    with pytest.raises(Changed):
+        store.save_layers({}, {"/": {"heading": {"hidden": True}}})
+    assert store.read_layers() == first
+    assert store.versions() == {}
+    (store.folder / "layers.json").write_text('{"a":{"b":{"hidden":"false"}}}')
+    with pytest.raises(ValueError):
+        store.read_layers()
+
+
 @pytest.mark.parametrize("version", range(1, 13))
 def test_migration_retains_original(tmp_path, version):
     folder = tmp_path / "old"

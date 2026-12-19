@@ -196,8 +196,9 @@ class Workspace:
     def create(self, name: str, template: str) -> None:
         self._write(name, template, source(template))
 
-    def create_draft(self, name: str, blocks: Draft) -> None:
+    def create_draft(self, name: str, blocks: Draft) -> History:
         self._write(name, "builder", python_source(blocks), serialize(blocks))
+        return History(self.projects[name].directory)
 
     def _destination(self, name: str) -> Path:
         if not NAME.fullmatch(name):

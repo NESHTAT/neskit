@@ -516,8 +516,16 @@ still shows the app's normal visibility rules. The lock prevents edits,
 moves and deletion. Locking a container protects its children too.
 Press either toggle again to reverse it. Undo and Redo remain available.
 
-Layer names, hiding and locks reset on page changes or reload. They are
-not saved in `draft.json` or `app.py`.
+Use **Find a layer** to search by layer name, block label or component type.
+**Collapse group** folds a container's children in the layer list. Search
+reveals matches with their parent even inside collapsed groups. Clear the
+query to restore the previous view.
+
+In Workspace, choose **Create project** or **Save changes**. Layer names,
+visibility, locks and collapsed groups are stored per page in
+`.neskit-history/layers.json`. For layer-only changes, click **Save changes**
+even with Autosave enabled. This does not create an app revision. These local
+preferences are excluded from `draft.json`, `app.py`, ZIP and `.nkbackup`.
 
 ## Snap to the grid { #snap }
 

@@ -990,6 +990,50 @@ def test_size_presets_and_pending_resize(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_project_layers(page):
+    page.set_viewport_size({"width": 1500, "height": 1200})
+    page.goto(page.url + "builder?example=workshop")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    click("Select block 2")
+    click("Select block 3")
+    click("Group in container")
+    expect(page.locator(".canvas-container")).to_have_count(1)
+    page.get_by_text("Layers", exact=True).click()
+    page.get_by_label("Layer name 3", exact=True).fill("Guests")
+    click("Collapse group 2")
+    expect(page.get_by_label("Layer name 3", exact=True)).to_be_hidden()
+    click("Create project")
+    page.get_by_label("Project name").fill("LayerDemo")
+    click("Save project")
+    click("Edit project")
+    page.get_by_text("Layers", exact=True).click()
+    expect(page.get_by_role("button", name="Collapse group 2")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    search = page.get_by_label("Find a layer")
+    search.fill("unknown layer")
+    expect(page.get_by_text("No matching layers")).to_be_visible()
+    search.fill("gUeSt")
+    expect(page.get_by_label("Layer name 3", exact=True)).to_have_value("Guests")
+    expect(page.locator(".layer-row:visible")).to_have_count(2)
+    search.fill("")
+    expect(page.get_by_label("Layer name 3", exact=True)).to_be_hidden()
+    click("Lock layer 2")
+    click("Hide layer 1")
+    expect(page.get_by_text("Unsaved · v1")).to_be_visible()
+    click("Save changes")
+    expect(page.get_by_text("Saved · v1")).to_be_visible()
+    page.reload()
+    expect(page.locator(".canvas-container.layer-locked")).to_have_count(1)
+    expect(
+        page.locator('.builder-preview [data-uid="title"].layer-hidden')
+    ).to_have_count(1)
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_editor_layers(page):
     page.set_viewport_size({"width": 1500, "height": 1200})
     page.goto(page.url + "builder?example=workshop")

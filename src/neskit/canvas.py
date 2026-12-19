@@ -147,6 +147,11 @@ class Canvas:
         self.locked: set[str] = set()
         self.hidden: set[str] = set()
         self.aliases: dict[str, str] = {}
+        self.collapsed: set[str] = set()
+        self.layer_rows: dict[str, ui.element] = {}
+        self.layer_changed: Callable[[], None] = lambda: None
+        self.query = ""
+        self.layer_empty: ui.label | None = None
         self.clipboard: tuple[Draft, frozenset[str]] | None = None
         self.pickers: dict[str, ui.button] = {}
         self.device = "desktop"
@@ -175,6 +180,7 @@ class Canvas:
             return True
         self.frames.clear()
         self.pickers.clear()
+        self.layer_rows.clear()
         members = [b for b in draft.blocks if b.uid in self.group]
         if (
             self.selected not in self.group
@@ -407,6 +413,53 @@ class Canvas:
             for uid in self.locked
         )
 
+    def layer_settings(self) -> dict[str, dict]:
+        data = {}
+        for block in self.draft.blocks:
+            uid = block.uid
+            entry: dict[str, str | bool] = {}
+            if self.aliases.get(uid):
+                entry["name"] = self.aliases[uid]
+            for key, flags in (
+                ("locked", self.locked),
+                ("hidden", self.hidden),
+                ("collapsed", self.collapsed),
+            ):
+                if uid in flags:
+                    entry[key] = True
+            if entry:
+                data[uid] = entry
+        return data
+
+    def load_layers(self, data: dict[str, dict]) -> None:
+        self.aliases = {
+            uid: entry["name"] for uid, entry in data.items() if entry.get("name")
+        }
+        self.locked = {uid for uid, entry in data.items() if entry.get("locked")}
+        self.hidden = {uid for uid, entry in data.items() if entry.get("hidden")}
+        self.collapsed = {uid for uid, entry in data.items() if entry.get("collapsed")}
+
+    def filter_layers(self, query: str) -> None:
+        self.query = query.strip().casefold()
+        matches = {
+            b.uid
+            for b in self.draft.blocks
+            if self.query
+            in (
+                self.aliases.get(b.uid, "") + " " + b.label + " " + t(TOOLS[b.kind][0])
+            ).casefold()
+        }
+        parents = {b.container_uid for b in self.draft.blocks if b.uid in matches}
+        if self.layer_empty is not None:
+            self.layer_empty.set_visibility(bool(self.query) and not matches)
+        for b in self.draft.blocks:
+            visible = (
+                (b.uid in matches or b.uid in parents)
+                if self.query
+                else b.container_uid not in self.collapsed
+            )
+            self.layer_rows[b.uid].set_visibility(visible)
+
     def layer_row(self, block: Block, number: int, button: ui.button) -> None:
         uid = block.uid
 
@@ -414,11 +467,19 @@ class Canvas:
             name = e.value.strip()[:64]
             self.aliases[uid] = name
             button.set_text(name or block.label)
+            self.layer_changed()
 
         def toggle(flags: set[str], control: ui.button) -> None:
             flags.symmetric_difference_update({uid})
             control.props(f'aria-pressed="{str(uid in flags).lower()}"')
-            self.sync_layers()
+            if flags is self.collapsed:
+                control.props(
+                    "icon=unfold_more" if uid in flags else "icon=unfold_less"
+                )
+                self.filter_layers(self.query)
+            else:
+                self.sync_layers()
+            self.layer_changed()
             if flags is self.locked:
                 self.select(self.selected, self.pending_style)
 
@@ -432,8 +493,16 @@ class Canvas:
             )
 
         with ui.element("div").classes("layer-row") as layer:
+            self.layer_rows[uid] = layer
             if block.container_uid:
                 layer.classes("pl-3")
+            if block.kind == "container":
+                layer.style("grid-template-columns:30px minmax(0,1fr) 34px 34px")
+                switch(
+                    self.collapsed,
+                    "unfold_more" if uid in self.collapsed else "unfold_less",
+                    t("Collapse group", "Свернуть группу"),
+                )
             ui.input(
                 t(f"Layer name {number}", f"Имя слоя {number}"),
                 value=self.aliases.get(uid, ""),
