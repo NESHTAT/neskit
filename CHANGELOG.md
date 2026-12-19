@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a56 · Editor layers
+
+- Name, hide and lock layers while editing a page. Container locks also protect their children.
+- Keep editor-only controls out of saved drafts, Python exports and full-width previews.
+
 ## 0.1.0a55 · Canvas guides
 
 - Enable optional resize guides with 5% width and 8 px height steps. Hold Alt to bypass snapping.

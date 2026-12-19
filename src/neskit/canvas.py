@@ -50,6 +50,14 @@ CSS = """
 .builder-line .pick-block[aria-pressed=true] {color:#1745df!important}
 .builder-preview .nk-block.grouped>:is(.canvas-resize,.canvas-height) {visibility:hidden}
 .builder-line.nested-line {padding-left:14px;border-left:2px solid #d6def5}
+.builder-grid:not(.wide-preview) .nk-block.layer-hidden {display:none!important}
+.builder-preview .nk-block.layer-locked>:is(.canvas-grab,.canvas-resize,.canvas-height) {visibility:hidden}
+.builder-line.layer-locked .handle {visibility:hidden}
+.builder-line.layer-hidden .edit-block {text-decoration:line-through}
+.layer-row {display:grid;grid-template-columns:minmax(0,1fr) 34px 34px;align-items:center;width:100%}
+.layer-row .q-field {min-width:0}
+.ok-panel .layer-row .q-btn {padding:4px}
+.layer-row .q-btn[aria-pressed=true] {color:#1745df!important;background:#e8edff}
 .canvas-empty {width:100%;text-align:center;padding:18px 8px;border:1px dashed #8297ed;color:var(--ok-muted)}
 .builder-preview .canvas-container.drop-inside {outline:2px solid #4163ec;background:#4163ec12}
 .builder-preview .canvas-container:has(.nk-block:hover)>.canvas-grab,
@@ -136,6 +144,9 @@ class Canvas:
         self.redo = redo
         self.selected = ""
         self.group: set[str] = set()
+        self.locked: set[str] = set()
+        self.hidden: set[str] = set()
+        self.aliases: dict[str, str] = {}
         self.clipboard: tuple[Draft, frozenset[str]] | None = None
         self.pickers: dict[str, ui.button] = {}
         self.device = "desktop"
@@ -358,6 +369,101 @@ class Canvas:
             )
             return
         self.update(self.draft.reorder(i, None))
+
+    def protected(self, block: Block) -> bool:
+        return block.uid in self.locked or block.container_uid in self.locked
+
+    def changes_locked(self, new: Draft) -> bool:
+        if not self.locked:
+            return False
+        old = self.draft
+        current = {b.uid: b for b in new.blocks}
+        shared = set(current).intersection(b.uid for b in old.blocks)
+
+        def before(draft: Draft, block: Block) -> set[str]:
+            result = set()
+            for other in draft.blocks:
+                if other.uid == block.uid:
+                    break
+                if other.uid in shared and other.container_uid == block.container_uid:
+                    result.add(other.uid)
+            return result
+
+        for b in old.blocks:
+            if not self.protected(b):
+                continue
+            other = current.get(b.uid)
+            if other is None or replace(b, source=other.source) != other:
+                return True
+            if (old.blocks[b.source - 1].uid if b.source else "") != (
+                new.blocks[other.source - 1].uid if other.source else ""
+            ):
+                return True
+            if before(old, b) != before(new, b):
+                return True
+        return any(
+            [old.blocks[j].uid for j in old.children(uid)]
+            != [new.blocks[j].uid for j in new.children(uid)]
+            for uid in self.locked
+        )
+
+    def layer_row(self, block: Block, number: int, button: ui.button) -> None:
+        uid = block.uid
+
+        def rename(e: events.ValueChangeEventArguments) -> None:
+            name = e.value.strip()[:64]
+            self.aliases[uid] = name
+            button.set_text(name or block.label)
+
+        def toggle(flags: set[str], control: ui.button) -> None:
+            flags.symmetric_difference_update({uid})
+            control.props(f'aria-pressed="{str(uid in flags).lower()}"')
+            self.sync_layers()
+            if flags is self.locked:
+                self.select(self.selected, self.pending_style)
+
+        def switch(flags: set[str], icon: str, label: str) -> None:
+            control: ui.button = (
+                ui.button(icon=icon, on_click=lambda: toggle(flags, control))
+                .props(
+                    f'flat dense aria-label="{label} {number}" aria-pressed="{str(uid in flags).lower()}"'
+                )
+                .tooltip(label)
+            )
+
+        with ui.element("div").classes("layer-row") as layer:
+            if block.container_uid:
+                layer.classes("pl-3")
+            ui.input(
+                t(f"Layer name {number}", f"Имя слоя {number}"),
+                value=self.aliases.get(uid, ""),
+                placeholder=block.label,
+                on_change=rename,
+            ).props("outlined dense stack-label maxlength=64")
+            switch(self.hidden, "visibility_off", t("Hide layer", "Скрыть слой"))
+            switch(self.locked, "lock", t("Lock layer", "Заблокировать слой"))
+
+    def sync_layers(self) -> None:
+        blocks = {b.uid: b for b in self.draft.blocks}
+        for row in self.outline:
+            uid = row.props["data-block"]
+            block = blocks[uid]
+            for element in (row, self.frames[uid]):
+                element.classes(
+                    remove="layer-locked layer-hidden",
+                    add=" ".join(
+                        name
+                        for name, active in (
+                            ("layer-locked", self.protected(block)),
+                            (
+                                "layer-hidden",
+                                uid in self.hidden
+                                or block.container_uid in self.hidden,
+                            ),
+                        )
+                        if active
+                    ),
+                )
 
     def selection_button(self, uid: str, number: int) -> None:
         label = t(f"Select block {number}", f"Выделить блок {number}")
@@ -711,6 +817,14 @@ class Canvas:
                     t(
                         "Select a block on the canvas or drag a component onto it.",
                         "Выберите блок на холсте или перетащите на него компонент.",
+                    )
+                ).classes("ok-muted text-sm")
+                return
+            if any(self.protected(b) for b in self.draft.blocks if b.uid in chosen):
+                ui.label(
+                    t(
+                        "Unlock the layer in Layers to edit it.",
+                        "Для редактирования снимите блокировку в «Слоях».",
                     )
                 ).classes("ok-muted text-sm")
                 return

@@ -695,14 +695,18 @@ def test_visual_events(page):
     click("Add block")
     forward = preview.get_by_role("button", name="Open page")
     forward.click()
+    expect(toggle).to_be_hidden()
+    expect(preview.locator('[aria-current="page"]')).to_have_text("More")
     click("Edit page")
     page.get_by_label("Page path").fill("/updated")
     click("Apply page")
+    expect(page.get_by_role("dialog")).to_be_hidden()
     click("Remove page")
     click("Delete page")
     expect(
         page.get_by_text("Reassign page buttons before removing their destination.")
     ).to_be_visible()
+    expect(page.get_by_role("dialog")).to_be_hidden()
     expect(preview.get_by_role("link")).to_have_count(2)
     forward.click()
     expect(toggle).to_be_visible()
@@ -740,6 +744,9 @@ def test_container_canvas(page):
     card.get_by_role("button", name="Boost").click()
     expect(card).to_contain_text("Reviews: 10")
     card.get_by_text("Reading", exact=True).click()
+    expect(
+        page.get_by_role("button", name="Edit container", exact=True)
+    ).to_be_visible()
     click("Duplicate")
     expect(card).to_have_count(2)
     card.last.get_by_role("button", name="Boost").click()
@@ -980,6 +987,62 @@ def test_size_presets_and_pending_resize(page):
     expect(box).to_have_css("padding", "0px")
     expect(height).to_have_value("")
     expect(page.get_by_label("Width (%)", exact=True)).to_have_value("100")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_editor_layers(page):
+    page.set_viewport_size({"width": 1500, "height": 1200})
+    page.goto(page.url + "builder?example=workshop")
+    page.set_default_timeout(7000)
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    def export():
+        with page.expect_download() as downloaded:
+            click("Download app.py")
+        return downloaded.value.path().read_text()
+
+    original = export()
+    page.get_by_text("Layers", exact=True).click()
+    page.get_by_label("Layer name 1", exact=True).fill("Hero")
+    row = page.locator('.builder-line[data-block="title"]')
+    title = page.locator('.builder-preview [data-uid="title"]')
+    expect(row).to_contain_text("Hero")
+    expect(title).to_contain_text("Pottery workshop")
+    click("Hide layer 1")
+    expect(title).to_be_hidden()
+    click("Full width")
+    expect(title).to_be_visible()
+    click("Show editor")
+    expect(title).to_be_hidden()
+    click("Lock layer 1")
+    row.get_by_role("button", name="Remove", exact=True).click()
+    expect(
+        page.get_by_text("Unlock the layer in Layers first.", exact=True)
+    ).to_be_visible()
+    assert export() == original
+    click("Hide layer 1")
+    expect(title).to_be_visible()
+    title.click()
+    expect(title.locator(".canvas-resize")).to_be_hidden()
+    click("Lock layer 1")
+    expect(title.locator(".canvas-resize")).to_be_visible()
+    row.get_by_role("button", name="Move down", exact=True).click()
+    expect(page.locator(".builder-line").nth(1)).to_contain_text("Hero")
+    page.get_by_label("Layer name 2", exact=True).fill("")
+    expect(row).to_contain_text("Pottery workshop")
+    click("Select block 1")
+    click("Group in container")
+    card = page.locator(".builder-preview .canvas-container")
+    expect(card.locator(".nk-block")).to_have_count(2)
+    click("Lock layer 1")
+    expect(card.locator(".nk-block.layer-locked")).to_have_count(2)
+    row.get_by_role("button", name="Remove", exact=True).click()
+    expect(
+        page.get_by_text("Unlock the layer in Layers first.", exact=True).first
+    ).to_be_visible()
+    expect(card.locator(".nk-block")).to_have_count(2)
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)

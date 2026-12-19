@@ -505,6 +505,20 @@ out of order. In **Properties**, choose a shared width or align the blocks
 for the active device. Each change takes one **Undo**. Press **Esc** or
 choose **Deselect all** to finish. Selection itself is not exported.
 
+## Layers { #layers }
+
+Expand **Layers** above Properties. Give a block a short name to find it
+in **Layout** without changing the app text. Clear the name to restore
+the original label.
+
+Use the crossed-out eye to hide a block on the canvas. **Full width**
+still shows the app's normal visibility rules. The lock prevents edits,
+moves and deletion. Locking a container protects its children too.
+Press either toggle again to reverse it. Undo and Redo remain available.
+
+Layer names, hiding and locks reset on page changes or reload. They are
+not saved in `draft.json` or `app.py`.
+
 ## Snap to the grid { #snap }
 
 Turn on **Snap** above the canvas. Drag the side handle to see guides

@@ -1876,6 +1876,9 @@ def builder(
             canvas.selected = ""
             canvas.group.clear()
             canvas.clipboard = None
+            canvas.aliases.clear()
+            canvas.hidden.clear()
+            canvas.locked.clear()
         datasets = page_data.get(path, {})
         project, active = new, index
         draft = project.screen(active)
@@ -1902,6 +1905,18 @@ def builder(
 
     def update(new: Draft) -> None:
         if new != draft:
+            if canvas.changes_locked(new):
+                ui.notify(
+                    t(
+                        "Unlock the layer in Layers first.",
+                        "Сначала снимите блокировку в «Слоях».",
+                    ),
+                    type="warning",
+                )
+                canvas.select(
+                    canvas.selected if canvas.selected in canvas.frames else ""
+                )
+                return
             change(project.with_screen(active, new), active)
 
     def load_project(new: Draft) -> None:
@@ -1930,6 +1945,15 @@ def builder(
         at: int | None = None,
         container_uid: str = "",
     ) -> None:
+        if index is not None and canvas.protected(blocks[index]):
+            ui.notify(
+                t(
+                    "Unlock the layer in Layers first.",
+                    "Сначала снимите блокировку в «Слоях».",
+                ),
+                type="warning",
+            )
+            return
         if index is None and len(blocks) >= LIMIT:
             ui.notify(f"Use up to {LIMIT} components", type="negative")
             return
@@ -2714,9 +2738,17 @@ def builder(
                 }}""",
             )
             canvas.selection_button(item.uid, i + 1)
-            ui.button(item.label, on_click=lambda: edit(item.kind, i)).classes(
-                "edit-block"
-            ).props("flat no-caps").tooltip(f"{t('Edit')} {t(TOOLS[item.kind][0])}")
+            edit_button = (
+                ui.button(
+                    canvas.aliases.get(item.uid) or item.label,
+                    on_click=lambda: edit(item.kind, i),
+                )
+                .classes("edit-block")
+                .props("flat no-caps")
+                .tooltip(f"{t('Edit')} {t(TOOLS[item.kind][0])}")
+            )
+            with layers:
+                canvas.layer_row(item, i + 1, edit_button)
             if item.kind == "formula":
                 names = {b.uid: b.label for b in blocks}
                 ui.icon("calculate").tooltip(
@@ -3311,6 +3343,14 @@ def builder(
                 .classes("w-full")
             )
             language.on_value_change(change_language)
+            with ui.expansion(t("Layers", "Слои"), icon="layers").classes("w-full"):
+                ui.label(
+                    t(
+                        "Editor only · resets on page change",
+                        "Только в редакторе · до смены страницы",
+                    )
+                ).classes("ok-muted text-sm")
+                layers = ui.column().classes("w-full gap-2")
             inspector = ui.column().classes("builder-inspect w-full gap-3")
             with ui.row().classes("w-full items-center gap-1"):
                 count = ui.label().classes("builder-caption mr-auto")
@@ -3443,6 +3483,7 @@ def builder(
         reset_visibility.set_visibility(bool(draft.visibility_targets()))
         if not style_only:
             outline.clear()
+            layers.clear()
             preview.clear()
             with outline:
                 for i in draft.children():
@@ -3477,6 +3518,7 @@ def builder(
                         link=True,
                     ),
                 )
+        canvas.sync_layers()
         canvas.select(canvas.selected)
         if preset.mode == "dark":
             for element in preview.descendants():
