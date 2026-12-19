@@ -24,6 +24,7 @@ from .records_table import RecordsTable, check_sum, fields, schema_editor
 from .studio import PRESETS
 
 if TYPE_CHECKING:
+    from .components import Library
     from .revisions import History, Revision
 
 LIMIT = 24
@@ -1695,6 +1696,7 @@ def builder(
     save: Callable[[str, Draft], "History | None"] | None = None,
     *,
     project_history: "History | None" = None,
+    library: "Library | None" = None,
     revision: "Revision | None" = None,
 ) -> None:
     from .layouts import LAYOUTS, local_example
@@ -3329,6 +3331,14 @@ def builder(
         with ui.column().classes("builder-library w-full gap-3"):
             page_list = ui.column().classes("builder-pages w-full gap-1")
             ui.label(t("Add components", "Компоненты")).classes("builder-caption")
+            if library is not None:
+                from .components import library_dialog
+
+                ui.button(
+                    t("My components", "Мои компоненты"),
+                    icon="widgets",
+                    on_click=lambda: library_dialog(library, canvas),
+                ).props("outline no-caps").classes("w-full")
             search = (
                 ui.input(t("Find a component", "Найти компонент"))
                 .props("outlined dense clearable")
