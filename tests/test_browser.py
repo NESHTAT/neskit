@@ -762,6 +762,37 @@ def test_container_canvas(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_group_clipboard(page):
+    page.set_viewport_size({"width": 1440, "height": 1200})
+    page.goto(page.url + "builder?example=workshop")
+    preview = page.locator(".builder-preview")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    for i in range(2, 8):
+        click(f"Select block {i}")
+    expect(preview.locator(".grouped")).to_have_count(6)
+    click("Copy selection")
+    click("Deselect all")
+    click("Paste blocks")
+    blocks = preview.locator(".nk-block")
+    expect(blocks).to_have_count(13)
+    expect(preview.locator(".grouped")).to_have_count(6)
+    preview.get_by_role("button", name="Large group").last.click()
+    expect(blocks.nth(9)).to_contain_text("64")
+    expect(blocks.nth(3)).to_contain_text("24")
+    click("Undo")
+    expect(blocks).to_have_count(7)
+    preview.press("Control+v")
+    expect(blocks).to_have_count(13)
+    click("Duplicate selection")
+    expect(blocks).to_have_count(19)
+    click("Undo")
+    expect(blocks).to_have_count(13)
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_group_selection(page):
     page.set_viewport_size({"width": 1440, "height": 1200})
     page.goto(page.url + "builder?example=workshop")

@@ -862,9 +862,21 @@ class Draft:
         blocks[index] = replace(blocks[index], container_uid=container_uid)
         return replace(self, blocks=tuple(blocks))
 
-    def copies(self, indices: list[int], offset: int = 0) -> tuple[Block, ...]:
+    def copies(
+        self, indices: list[int], offset: int = 0, *, destination: "Draft | None" = None
+    ) -> tuple[Block, ...]:
         ids = {self.blocks[i].uid: uuid4().hex for i in indices}
         positions = {i + 1: offset + j + 1 for j, i in enumerate(indices)}
+        if destination is not None:
+            # External numeric links must follow the original block after reordering.
+            live = {b.uid: j + 1 for j, b in enumerate(destination.blocks)}
+            for i in indices:
+                source = self.blocks[i].source
+                if source and source not in positions:
+                    uid = self.blocks[source - 1].uid
+                    if uid not in live:
+                        raise ValueError("The original source is missing.")
+                    positions[source] = live[uid]
         return tuple(
             replace(
                 b,
@@ -881,6 +893,27 @@ class Draft:
             )
             for b in (self.blocks[i] for i in indices)
         )
+
+    def paste_group(
+        self, original: "Draft", selected: frozenset[str], at: int
+    ) -> tuple["Draft", list[str]]:
+        roots = [i for i, b in enumerate(original.blocks) if b.uid in selected]
+        if (
+            len(roots) != len(selected)
+            or not 0 <= at <= len(self.blocks)
+            or len({original.blocks[i].container_uid for i in roots}) != 1
+        ):
+            raise ValueError("Select blocks in the same container.")
+        indices = roots + [
+            i for i, b in enumerate(original.blocks) if b.container_uid in selected
+        ]
+        count = len(self.blocks)
+        if count + len(indices) > LIMIT:
+            raise ValueError("Too many blocks")
+        copies = original.copies(indices, count, destination=self)
+        appended = replace(self, blocks=(*self.blocks, *copies))
+        ids = [b.uid for b in copies[: len(roots)]]
+        return appended.move_group(set(ids), at), ids
 
     def move_group(self, selected: set[str], at: int) -> "Draft":
         """Insert siblings at a gap in the original order, keeping source links."""
@@ -1821,6 +1854,7 @@ def builder(
             canvas.frames.clear()
             canvas.selected = ""
             canvas.group.clear()
+            canvas.clipboard = None
         datasets = page_data.get(path, {})
         project, active = new, index
         draft = project.screen(active)
