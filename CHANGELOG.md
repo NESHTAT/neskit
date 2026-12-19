@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a54 · Container layout
+
+- Preview and export grid gaps, card padding and phone/tablet column counts.
+- Keep automatic stacking by default. Save drafts in `neskit/28` and read older layouts.
+
 ## 0.1.0a53 · Group in container
 
 - Wrap selected page blocks in a card while preserving order and references.

@@ -682,6 +682,7 @@ class Canvas:
             ui.label(block.label).classes("text-sm").style(
                 "overflow-wrap:anywhere;max-width:100%"
             )
+            card_controls = []
             if block.container_uid:
                 parent = next(
                     b for b in self.draft.blocks if b.uid == block.container_uid
@@ -697,6 +698,31 @@ class Canvas:
                 ui.label(
                     t("Inner columns", "Колонки внутри") + f": {block.value}"
                 ).classes("ok-muted text-sm")
+                with ui.element("div").classes("inspect-grid"):
+
+                    def spacing(label: str, value: int) -> ui.input:
+                        return ui.input(
+                            label,
+                            value=str(value) if value >= 0 else "",
+                            placeholder=t("Theme default", "По теме"),
+                        ).props("outlined dense inputmode=numeric maxlength=2")
+
+                    gap = spacing(t("Grid gap (px)", "Интервал (px)"), style.card_gap)
+                    inset = spacing(
+                        t("Card padding (px)", "От рамки (px)"), style.card_padding
+                    )
+                    choices = {0: t("Auto", "Авто"), 1: "1", 2: "2", 3: "3"}
+                    tablet = ui.select(
+                        choices,
+                        label=t("Tablet columns", "Колонки: планшет"),
+                        value=style.tablet_columns,
+                    ).props("outlined dense")
+                    phone = ui.select(
+                        choices,
+                        label=t("Phone columns", "Колонки: телефон"),
+                        value=style.phone_columns,
+                    ).props("outlined dense")
+                    card_controls = [gap, inset, tablet, phone]
                 ui.button(
                     t("Edit container", "Настроить контейнер"),
                     on_click=lambda: self.edit(block.kind, i, None, ""),
@@ -890,6 +916,19 @@ class Canvas:
                         setting = setting.resized(
                             self.device, int(values[0]), position.value
                         )
+                    if card_controls:
+                        if any(
+                            v and (not v.isdecimal() or int(v) > 48)
+                            for v in (gap.value, inset.value)
+                        ):
+                            raise ValueError("Use a whole number between 0 and 48")
+                        setting = replace(
+                            setting,
+                            card_gap=int(gap.value or "-1"),
+                            card_padding=int(inset.value or "-1"),
+                            tablet_columns=tablet.value,
+                            phone_columns=phone.value,
+                        )
                 except ValueError as exc:
                     self.pending_size = (width, height)
                     error.set_text(t(str(exc)) if commit or copy else "")
@@ -918,6 +957,7 @@ class Canvas:
                     )
 
             for control in (
+                *card_controls,
                 width,
                 height,
                 padding,
