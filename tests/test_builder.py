@@ -5,6 +5,7 @@ import pytest
 
 from neskit.block_style import BlockStyle
 from neskit.builder import (
+    FORMAT,
     TOOLS,
     Block,
     Draft,
@@ -116,7 +117,7 @@ def test_design_export_and_old_motion():
     draft = Draft((Block("title", "Welcome", style=style),))
     assert restore(serialize(draft)) == draft
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/26", "neskit/18"))
+        restore(serialize(draft).replace(FORMAT, "neskit/18"))
     assert (
         "position='right', align='center', weight=700, radius=18, border='#123ABC'"
         in python_source(draft)
@@ -130,7 +131,7 @@ def test_container_bindings_and_export():
     draft = Draft((group, count, action, Block("text", "Outside")), columns=2)
     assert restore(serialize(draft)) == draft
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/26", "neskit/19"))
+        restore(serialize(draft).replace(FORMAT, "neskit/19"))
     with pytest.raises(ValueError):
         draft.place(0, "card")
     with pytest.raises(ValueError):
@@ -166,12 +167,34 @@ def test_linked_chart_moves_and_legacy_drafts():
         Draft((Block("chart", "Plan", "A:20", source=1),))
 
 
+def test_device_overrides():
+    style = BlockStyle(
+        width=50,
+        position="right",
+        tablet_width=75,
+        phone_width=100,
+        phone_position="center",
+    )
+    assert style.layout("tablet") == (75, "right")
+    assert style.layout("phone") == (100, "center")
+    draft = Draft((Block("text", "Note", style=style),))
+    assert restore(serialize(draft)) == draft
+    assert "phone_position='center'" in python_source(draft)
+    with pytest.raises(ValueError):
+        restore(serialize(draft).replace(FORMAT, "neskit/26"))
+    for bad in (-1, 1, 24, 101, False):
+        with pytest.raises(ValueError):
+            BlockStyle(phone_width=bad)
+    with pytest.raises(ValueError):
+        BlockStyle(tablet_position="other")
+
+
 def test_min_height_round_trip():
     draft = Draft((Block("text", "Note", style=BlockStyle(min_height=180)),))
     assert restore(serialize(draft)) == draft
     assert "min_height=180" in python_source(draft)
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/26", "neskit/25"))
+        restore(serialize(draft).replace(FORMAT, "neskit/25"))
     for invalid in (-1, 1201, True):
         with pytest.raises(ValueError):
             BlockStyle(min_height=invalid)
@@ -209,7 +232,7 @@ def test_sequence_dependencies():
     with pytest.raises(ValueError):
         draft.reorder(2, None)
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/26", "neskit/24"))
+        restore(serialize(draft).replace(FORMAT, "neskit/24"))
     with pytest.raises(ValueError):
         Step("count", "page:/")
     with pytest.raises(ValueError):
@@ -234,7 +257,7 @@ def test_formula_references():
         in python_source(draft)
     )
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/26", "neskit/23"))
+        restore(serialize(draft).replace(FORMAT, "neskit/23"))
     with pytest.raises(ValueError):
         Draft((total, people, Block("text_input", "Items", uid="items")))
     with pytest.raises(ValueError):
@@ -263,7 +286,7 @@ def test_live_text_forward_refs_and_copies():
     with pytest.raises(ValueError):
         draft.reorder(2, None)
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/26", "neskit/22"))
+        restore(serialize(draft).replace(FORMAT, "neskit/22"))
     with pytest.raises(ValueError):
         Draft((Block("text", "{1}", text_refs=("missing",)),))
     with pytest.raises(ValueError):
@@ -282,7 +305,7 @@ def test_conditional_layout():
     assert draft.reorder(2, 0).blocks[2].condition_uid == "name"
     compile(python_source(draft), "app.py", "exec")
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/26", "neskit/21"))
+        restore(serialize(draft).replace(FORMAT, "neskit/21"))
     with pytest.raises(ValueError):
         draft.reorder(2, None)
     with pytest.raises(ValueError):
@@ -316,7 +339,7 @@ def test_visual_actions_and_routes():
     assert "block_2.set_visibility(False)" in code
     assert "app.navigate('/more')" in code
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/26", "neskit/20"))
+        restore(serialize(draft).replace(FORMAT, "neskit/20"))
     with pytest.raises(ValueError):
         serialize(draft.screen(0))
     with pytest.raises(ValueError):

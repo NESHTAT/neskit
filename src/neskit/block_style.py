@@ -1,12 +1,21 @@
 """Bounded visual settings shared by Builder and exported Python."""
 
 import re
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 
 from nicegui import ui
 
 EFFECTS = {"none": "None", "fade": "Fade", "rise": "Rise", "zoom": "Zoom"}
-DESIGN_KEYS = ("position", "align", "weight", "radius", "border", "min_height")
+DEVICE_KEYS = ("tablet_width", "tablet_position", "phone_width", "phone_position")
+DESIGN_KEYS = (
+    "position",
+    "align",
+    "weight",
+    "radius",
+    "border",
+    "min_height",
+    *DEVICE_KEYS,
+)
 
 
 @dataclass(frozen=True)
@@ -24,8 +33,20 @@ class BlockStyle:
     radius: int = -1
     border: str = ""
     min_height: int = 0
+    tablet_width: int = 0
+    tablet_position: str = ""
+    phone_width: int = 0
+    phone_position: str = ""
 
     def __post_init__(self) -> None:
+        for width in (self.tablet_width, self.phone_width):
+            if type(width) is not int or (width != 0 and not 25 <= width <= 100):
+                raise ValueError("Use a whole number between 25 and 100")
+        if any(
+            p not in ("", "left", "center", "right")
+            for p in (self.tablet_position, self.phone_position)
+        ):
+            raise ValueError("Choose left, center or right")
         if any(
             v not in ("left", "center", "right") for v in (self.position, self.align)
         ):
@@ -61,6 +82,27 @@ class BlockStyle:
             ):
                 raise ValueError("Use #RRGGBB or leave the color empty")
 
+    def layout(self, device: str) -> tuple[int, str]:
+        if device == "phone":
+            return self.phone_width or self.width, self.phone_position or self.position
+        if device == "tablet":
+            return (
+                self.tablet_width or self.width,
+                self.tablet_position or self.position,
+            )
+        return self.width, self.position
+
+    def resized(self, device: str, width: int, position: str) -> "BlockStyle":
+        if not 25 <= width <= 100:
+            raise ValueError("Use a whole number between 25 and 100")
+        if device == "desktop":
+            return replace(self, width=width, position=position)
+        if device == "phone":
+            return replace(self, phone_width=width, phone_position=position)
+        if device == "tablet":
+            return replace(self, tablet_width=width, tablet_position=position)
+        raise ValueError("Unknown device")
+
     def source(self) -> str:
         # Preserve generated Python byte-for-byte for existing styled projects.
         args = [
@@ -77,13 +119,24 @@ class BlockStyle:
         self.decorate(box)
         return box
 
-    def decorate(self, box: ui.column) -> None:
-        styles = [f"width:{self.width}%", f"padding:{self.padding}px"]
+    def decorate(self, box: ui.column, device: str = "") -> None:
+        width, position = self.layout(device)
+        styles = [f"width:{width}%", f"padding:{self.padding}px"]
+        if not device and any(getattr(self, k) for k in DEVICE_KEYS):
+            for mode in ("tablet", "phone"):
+                w, p = self.layout(mode)
+                styles.extend(
+                    [
+                        f"--nk-{mode}-width:{w}%",
+                        f"--nk-{mode}-left:{'0' if p == 'left' else 'auto'}",
+                        f"--nk-{mode}-right:{'auto' if p == 'center' else '0'}",
+                    ]
+                )
         if self.min_height:
             styles.append(f"min-height:{self.min_height}px")
-        if self.position != "left":
+        if position != "left":
             styles.append("margin-left:auto")
-        if self.position == "center":
+        if position == "center":
             styles.append("margin-right:auto")
         if self.align != "left":
             styles.append(f"--nk-align:{self.align}")

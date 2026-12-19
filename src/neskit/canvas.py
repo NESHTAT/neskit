@@ -108,6 +108,8 @@ class Canvas:
         self.undo = undo
         self.redo = redo
         self.selected = ""
+        self.device = "desktop"
+        self.pending_style: BlockStyle | None = None
         self.pending_size: tuple[ui.input, ui.input] | None = None
         self.copied_style: BlockStyle | None = None
         self.frames: dict[str, ui.column] = {}
@@ -128,12 +130,21 @@ class Canvas:
             )
         ):
             for block in draft.blocks:
-                block.style.decorate(self.frames[block.uid])
+                block.style.decorate(self.frames[block.uid], self.device)
             return True
         self.frames.clear()
         if self.index() is None:
             self.selected = ""
         return False
+
+    def set_device(self, mode: str) -> None:
+        if self.device == mode:
+            return
+        self.device = mode
+        for block in self.draft.blocks:
+            block.style.decorate(self.frames[block.uid], mode)
+        if self.selected:
+            self.select(self.selected, self.pending_style)
 
     def index(self) -> int | None:
         return next(
@@ -337,6 +348,7 @@ class Canvas:
         block = self.draft.blocks[i]
         uid = block.uid
         self.frames[uid] = frame
+        block.style.decorate(frame, self.device)
         frame.props(f'tabindex="0" data-uid="{uid}"')
         frame.on(
             "focus",
@@ -363,7 +375,9 @@ class Canvas:
                 if vertical and 0 <= value <= 1200:
                     changed = replace(style, min_height=value)
                 elif not vertical and 25 <= value <= 100:
-                    changed = replace(style, width=value)
+                    changed = style.resized(
+                        self.device, value, style.layout(self.device)[1]
+                    )
                 else:
                     return
                 # Keep a pending inspector edit in preview until Apply or Discard.
@@ -395,14 +409,17 @@ class Canvas:
         blocks[i] = replace(blocks[i], style=style)
         self.update(replace(self.draft, blocks=tuple(blocks)))
 
-    def select(self, uid: str) -> None:
+    def select(self, uid: str, pending: BlockStyle | None = None) -> None:
         if uid and uid not in self.frames:
             return
         previous = self.index()
         if previous is not None and self.selected in self.frames:
-            self.draft.blocks[previous].style.decorate(self.frames[self.selected])
+            self.draft.blocks[previous].style.decorate(
+                self.frames[self.selected], self.device
+            )
         self.selected = uid
         self.pending_size = None
+        self.pending_style = pending
         for key, frame in self.frames.items():
             frame.classes(
                 remove="is-selected", add="is-selected" if key == uid else None
@@ -425,7 +442,8 @@ class Canvas:
                 ).classes("ok-muted text-sm")
                 return
             block = self.draft.blocks[i]
-            style = block.style
+            style = pending or block.style
+            current_width, current_position = style.layout(self.device)
             ui.label(block.label).classes("text-sm").style(
                 "overflow-wrap:anywhere;max-width:100%"
             )
@@ -448,9 +466,30 @@ class Canvas:
                     t("Edit container", "Настроить контейнер"),
                     on_click=lambda: self.edit(block.kind, i, None, ""),
                 ).props("outline no-caps")
+            if self.device != "desktop":
+                device_name = (
+                    t("Phone", "Телефон")
+                    if self.device == "phone"
+                    else t("Tablet", "Планшет")
+                )
+                ui.label(
+                    device_name + t(" · width and position", " · ширина и положение")
+                ).classes("ok-muted text-sm")
+
+                def inherit() -> None:
+                    base = self.pending_style or block.style
+                    if self.device == "phone":
+                        base = replace(base, phone_width=0, phone_position="")
+                    else:
+                        base = replace(base, tablet_width=0, tablet_position="")
+                    self.select(uid, base)
+
+                ui.button(
+                    t("Use desktop layout", "Как на компьютере"), on_click=inherit
+                ).props("flat dense no-caps")
             with ui.element("div").classes("inspect-grid"):
                 width = ui.input(
-                    t("Width (%)", "Ширина (%)"), value=str(style.width)
+                    t("Width (%)", "Ширина (%)"), value=str(current_width)
                 ).props("outlined dense inputmode=numeric maxlength=3")
                 height = ui.input(
                     t("Min height (px)", "Мин. высота (px)"),
@@ -529,7 +568,7 @@ class Canvas:
                 position = ui.select(
                     directions,
                     label=t("Block position", "Положение блока"),
-                    value=style.position,
+                    value=current_position,
                 ).props("outlined dense")
                 align = ui.select(
                     directions,
@@ -590,21 +629,27 @@ class Canvas:
                     timing = duration.value if effect.value != "none" else "320"
                     if not timing.isdecimal():
                         raise ValueError("Use a duration of 100–1500 ms")
-                    setting = BlockStyle(
-                        int(values[0]),
-                        int(values[1]),
-                        int(values[2]),
-                        ink.value.strip(),
-                        fill.value.strip(),
-                        effect.value,
-                        int(timing),
-                        position=position.value,
+                    setting = replace(
+                        style,
+                        padding=int(values[1]),
+                        size=int(values[2]),
+                        color=ink.value.strip(),
+                        background=fill.value.strip(),
+                        motion=effect.value,
+                        duration=int(timing),
                         align=align.value,
                         weight=weight.value,
                         radius=int(values[3]) if radius.value else -1,
                         border=border.value.strip(),
                         min_height=int(values[4]),
                     )
+                    if (int(values[0]), position.value) != (
+                        current_width,
+                        current_position,
+                    ):
+                        setting = setting.resized(
+                            self.device, int(values[0]), position.value
+                        )
                 except ValueError as exc:
                     self.pending_size = (width, height)
                     error.set_text(t(str(exc)) if commit or copy else "")
@@ -613,7 +658,8 @@ class Canvas:
                     )
                     return
                 error.set_text("")
-                self.pending_size = (width, height) if setting != style else None
+                self.pending_style = setting if setting != block.style else None
+                self.pending_size = (width, height) if self.pending_style else None
                 if copy:
                     self.copied_style = setting
                     paste.enable()
@@ -621,13 +667,13 @@ class Canvas:
                 elif commit:
                     self.apply(i, setting)
                 else:
-                    setting.decorate(self.frames[uid])
+                    setting.decorate(self.frames[uid], self.device)
                     status.set_text(
                         t(
                             "Preview only · apply to save",
                             "Предпросмотр · примените для сохранения",
                         )
-                        if setting != style
+                        if setting != block.style
                         else ""
                     )
 
@@ -647,6 +693,9 @@ class Canvas:
                 duration,
             ):
                 control.on_value_change(preview_style)
+
+            if pending is not None:
+                preview_style()
 
             with ui.row().classes("gap-1"):
                 ui.button(
