@@ -66,6 +66,40 @@ class History:
         self.script = directory / "app.py"
         self.pending = self.folder / "pending.json"
 
+    def read_layers(self) -> dict[str, dict[str, dict]]:
+        self._check()
+        path = self.folder / "layers.json"
+        if not path.exists() and not path.is_symlink():
+            return {}
+        data = json.loads(_read(path, 131072))
+        if not isinstance(data, dict):
+            raise ValueError("Invalid layer settings")
+        for page in data.values():
+            if not isinstance(page, dict):
+                raise ValueError("Invalid layer settings")
+            for entry in page.values():
+                if (
+                    not isinstance(entry, dict)
+                    or not set(entry) <= {"name", "hidden", "locked", "collapsed"}
+                    or not isinstance(entry.get("name", ""), str)
+                    or len(entry.get("name", "")) > 64
+                    or any(type(v) is not bool for k, v in entry.items() if k != "name")
+                ):
+                    raise ValueError("Invalid layer settings")
+        return data
+
+    def save_layers(self, base: dict, settings: dict) -> None:
+        if settings == base:
+            return
+        if self.read_layers() != base:
+            raise Changed(
+                "Another tab saved newer layer settings. Reopen or save a copy."
+            )
+        raw = json.dumps(settings, ensure_ascii=False)
+        if len(raw.encode()) > 131072:
+            raise ValueError("Layer settings exceed 128 KiB")
+        _atomic(self.folder / "layers.json", raw)
+
     def _check(self) -> None:
         if self.directory.resolve() != self.directory or self.folder.is_symlink():
             raise ValueError("Invalid project directory.")

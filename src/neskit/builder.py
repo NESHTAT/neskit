@@ -1692,7 +1692,7 @@ def finance_draft() -> Draft:
 
 
 def builder(
-    save: Callable[[str, Draft], None] | None = None,
+    save: Callable[[str, Draft], "History | None"] | None = None,
     *,
     project_history: "History | None" = None,
     revision: "Revision | None" = None,
@@ -1746,19 +1746,51 @@ def builder(
     undo: list[tuple[Draft, int]] = []
     redo: list[tuple[Draft, int]] = []
     saved = project
+    try:
+        saved_layers = project_history.read_layers() if project_history else {}
+    except (ValueError, OSError) as exc:
+        ui.notify(str(exc), type="warning")
+        saved_layers = {}
+    page_layers = saved_layers.copy()
+
+    def collect_layers() -> dict[str, dict[str, dict]]:
+        page_layers[project.screens()[active].path] = canvas.layer_settings()
+        return {
+            p.path: page_layers[p.path]
+            for p in project.screens()
+            if page_layers.get(p.path)
+        }
+
+    def layer_status() -> None:
+        if revision:
+            clean = project == saved and collect_layers() == saved_layers
+            status.set_text(
+                f"{t('Saved' if clean else 'Unsaved')} · v{revision.number}"
+            )
+
     # Dialogs must outlive the outline rows replaced by refresh().
     dialog_host = ui.context.slot
     autosave: ui.switch | None = None
     ui.add_css(files("neskit").joinpath("builder.css").read_text(encoding="utf-8"))
 
     def persist() -> None:
-        nonlocal revision, saved
+        nonlocal revision, saved, saved_layers
         if not project_history or not revision:
             return
         from .revisions import Changed
 
         try:
+            settings = collect_layers()
+            if (
+                settings != saved_layers
+                and project_history.read_layers() != saved_layers
+            ):
+                raise Changed(
+                    "Another tab saved newer layer settings. Reopen or save a copy."
+                )
             revision = project_history.save(revision, project)
+            project_history.save_layers(saved_layers, settings)
+            saved_layers = settings
         except Changed as exc:
             if autosave:
                 autosave.set_value(False)
@@ -1857,15 +1889,20 @@ def builder(
         path = new.screens()[index].path
         if reset:
             page_data.clear()
+            page_layers.clear()
         else:
+            collect_layers()
             page_data[old_path] = datasets
             paths = {p.path for p in new.screens()}
             if len(project.pages) == len(new.pages):
                 for before, after in zip(project.pages, new.pages, strict=True):
                     if before.path not in paths and before.blocks == after.blocks:
                         page_data[after.path] = page_data.get(before.path, {})
+                        page_layers[after.path] = page_layers.get(before.path, {})
             for removed in page_data.keys() - paths:
                 del page_data[removed]
+            for removed in page_layers.keys() - paths:
+                del page_layers[removed]
         if (
             reset
             or old_path != path
@@ -1876,9 +1913,8 @@ def builder(
             canvas.selected = ""
             canvas.group.clear()
             canvas.clipboard = None
-            canvas.aliases.clear()
-            canvas.hidden.clear()
-            canvas.locked.clear()
+            canvas.load_layers(page_layers.get(path, {}))
+            layer_search.set_value("")
         datasets = page_data.get(path, {})
         project, active = new, index
         draft = project.screen(active)
@@ -2909,7 +2945,9 @@ def builder(
                 def create() -> None:
                     assert save is not None
                     try:
-                        save(name.value.strip(), project)
+                        created = save(name.value.strip(), project)
+                        if created:
+                            created.save_layers({}, collect_layers())
                     except (ValueError, OSError) as exc:
                         ui.notify(t(str(exc)), type="negative")
                         return
@@ -3012,6 +3050,8 @@ def builder(
     canvas = Canvas(
         draft, update, edit, lambda: history(undo, redo), lambda: history(redo, undo)
     )
+    canvas.load_layers(page_layers.get("/", {}))
+    canvas.layer_changed = layer_status
     icons = {
         "pixel_banner": "grain",
         "animated_metric": "numbers",
@@ -3346,11 +3386,24 @@ def builder(
             with ui.expansion(t("Layers", "Слои"), icon="layers").classes("w-full"):
                 ui.label(
                     t(
-                        "Editor only · resets on page change",
-                        "Только в редакторе · до смены страницы",
+                        "Editor only · saved with the project",
+                        "Только в редакторе · сохраняется с проектом",
                     )
                 ).classes("ok-muted text-sm")
+                layer_search = (
+                    ui.input(
+                        t("Find a layer", "Найти слой"),
+                        on_change=lambda e: canvas.filter_layers(e.value or ""),
+                    )
+                    .props("outlined dense clearable maxlength=80")
+                    .classes("w-full")
+                )
                 layers = ui.column().classes("w-full gap-2")
+                canvas.layer_empty = (
+                    ui.label(t("No matching layers", "Слои не найдены"))
+                    .classes("ok-muted text-sm")
+                    .props('role="status"')
+                )
             inspector = ui.column().classes("builder-inspect w-full gap-3")
             with ui.row().classes("w-full items-center gap-1"):
                 count = ui.label().classes("builder-caption mr-auto")
@@ -3519,6 +3572,7 @@ def builder(
                     ),
                 )
         canvas.sync_layers()
+        canvas.filter_layers(layer_search.value or "")
         canvas.select(canvas.selected)
         if preset.mode == "dark":
             for element in preview.descendants():
@@ -3538,9 +3592,7 @@ def builder(
                     element.props("dark")
         code.set_content(python_source(project))
         if revision:
-            status.set_text(
-                f"{t('Saved' if project == saved else 'Unsaved')} · v{revision.number}"
-            )
+            layer_status()
             if autosave and autosave.value and project != saved:
                 persist()
 

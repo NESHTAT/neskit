@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a57 · Project layers
+
+- Save layer preferences per page in Workspace, with conflict checks across tabs.
+- Collapse containers in Layers and search by name, label or component type.
+
 ## 0.1.0a56 · Editor layers
 
 - Name, hide and lock layers while editing a page. Container locks also protect their children.
