@@ -34,7 +34,7 @@ Containers cannot contain other containers.
 **Duplicate** copies the entire group and reconnects internal actions and
 charts to the new blocks. It copies layout, not stored records. Removing
 a container keeps its children on the page. Exported Python uses `nk.card`
-and `nk.grid`. Drafts saved in `neskit/26` require a48 or later.
+and `nk.grid`. Drafts saved in `neskit/27` require a50 or later.
 
 ```python
 with nk.card("Weekly plan", responsive=True):
@@ -479,6 +479,19 @@ Search the component library, then select a block in **Layout** to edit it.
 On wide screens the library and settings sit on either side of the canvas.
 Use **Phone**, **Tablet** and **Desktop** to limit the canvas to 390 px,
 768 px or the available width. These are width previews, not device emulators.
+
+## Device layouts { #responsive }
+
+Select a block and set **Width** to `50%` in Desktop preview. Switch to
+Tablet preview and choose `75%` with **Block position → Center**. Switch
+to Phone preview and choose `100%`. Click **Apply style** to save all
+three layouts together. Switching previews keeps live input values.
+
+Tablet and phone inherit the desktop layout until you customize the width
+or position for that device. **Use desktop layout** restores inheritance
+for both settings on the selected device. Minimum height and other styles
+are shared. Exported apps select the layout by viewport width: phone up to
+600 px, tablet above 600 through 1024 px, desktop above 1024 px.
 
 ## Design on the canvas { #canvas }
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a50 · Device layouts
+
+- Customize block width and position in phone and tablet previews or inherit the desktop layout.
+- Switch previews without resetting inputs. Export responsive styles in Python and save `neskit/27` drafts.
+
 ## 0.1.0a49 · Quick sizing
 
 - Preview five common widths and switch back to automatic height in Properties.

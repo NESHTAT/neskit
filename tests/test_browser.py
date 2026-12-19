@@ -762,6 +762,53 @@ def test_container_canvas(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_device_layout(page):
+    page.set_viewport_size({"width": 1440, "height": 1080})
+    page.goto(page.url + "builder?example=workshop")
+    preview = page.locator(".builder-preview")
+    preview.get_by_role("slider").first.press("ArrowRight")
+    box = preview.locator('[data-uid="total"]')
+    expect(box).to_contain_text("Clay portions: 27")
+    box.click()
+
+    def click(label):
+        page.get_by_role("button", name=label, exact=True).click()
+
+    width = page.get_by_label("Width (%)", exact=True)
+    click("50%")
+    expect(width).to_have_value("50")
+    click("Tablet preview")
+    expect(page.get_by_text("Tablet · width and position")).to_be_visible()
+    click("75%")
+    expect(width).to_have_value("75")
+    click("Phone preview")
+    expect(width).to_have_value("50")
+    click("100%")
+    page.get_by_role("combobox", name="Block position").click()
+    page.get_by_role("option", name="Right", exact=True).click()
+    expect(page.get_by_role("option")).to_have_count(0)
+    click("Apply style")
+    expect(page.get_by_role("button", name="Undo", exact=True)).to_be_enabled()
+    with page.expect_download() as downloaded:
+        click("Download app.py")
+    code = downloaded.value.path().read_text()
+    assert (
+        "tablet_width=75" in code
+        and "phone_width=100" in code
+        and "phone_position='right'" in code
+    )
+    click("Desktop preview")
+    expect(width).to_have_value("50")
+    click("Tablet preview")
+    expect(width).to_have_value("75")
+    click("Use desktop layout")
+    expect(width).to_have_value("50")
+    click("Discard")
+    expect(width).to_have_value("75")
+    expect(box).to_contain_text("Clay portions: 27")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_size_presets_and_pending_resize(page):
     page.set_viewport_size({"width": 1440, "height": 1080})
     page.goto(page.url + "builder?example=workshop")
