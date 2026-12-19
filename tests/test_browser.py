@@ -983,6 +983,60 @@ def test_size_presets_and_pending_resize(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_canvas_snap_and_gap(page):
+    page.set_viewport_size({"width": 1500, "height": 1200})
+    page.goto(page.url + "builder?example=workshop")
+    page.emulate_media(reduced_motion="reduce")
+    preview = page.locator(".builder-preview")
+    box = preview.locator('[data-uid="title"]')
+    box.click()
+    page.get_by_text("Snap", exact=True).click()
+    expect(page.locator(".builder-stage.snap-grid")).to_have_count(1)
+    grip = box.locator(".canvas-resize")
+    grip.hover()
+    r = grip.bounding_box()
+    x = r["x"] + r["width"] / 2
+    y = r["y"] + r["height"] / 2
+    w = box.bounding_box()["width"]
+    page.mouse.down()
+    page.mouse.move(x - w * 0.27, y, steps=5)
+    expect(box).to_have_attribute("data-size", "75%")
+    expect(box).to_have_attribute("data-guide", "width")
+    page.keyboard.down("Alt")
+    page.mouse.move(x - w * 0.28, y)
+    expect(box).to_have_attribute("data-size", "72%")
+    page.mouse.up()
+    page.keyboard.up("Alt")
+    expect(page.get_by_label("Width (%)", exact=True)).to_have_value("72")
+    grip = box.locator(".canvas-height")
+    grip.hover()
+    r = grip.bounding_box()
+    page.mouse.down()
+    page.mouse.move(
+        r["x"] + 12, r["y"] + 6 + 125 - box.bounding_box()["height"], steps=4
+    )
+    expect(box).to_have_attribute("data-size", "128 px")
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect(preview.locator("[data-guide]")).to_have_count(0)
+    expect(box).to_have_css("min-height", "26px")
+    # Drop in the blank space between the first two blocks.
+    a = box.bounding_box()
+    b = preview.locator('[data-uid="people"]').bounding_box()
+    p = preview.bounding_box()
+    page.get_by_role("button", name="Heading", exact=True).drag_to(
+        preview,
+        target_position={
+            "x": a["x"] + 35 - p["x"],
+            "y": (a["y"] + a["height"] + b["y"]) / 2 - p["y"],
+        },
+    )
+    lines = page.locator(".builder-line")
+    expect(lines).to_have_count(8)
+    expect(lines.nth(2)).to_have_attribute("data-block", "people")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_canvas_height(page):
     page.set_viewport_size({"width": 1440, "height": 1080})
     page.goto(page.url + "builder?example=workshop")

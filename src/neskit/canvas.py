@@ -31,6 +31,12 @@ CSS = """
 .builder-grid:not(.wide-preview) .nk-block:is(:hover,.is-selected,:focus-visible,.is-sizing)>:is(.canvas-grab,.canvas-resize,.canvas-height){display:block}
 .nk-block.is-sizing::after {content:attr(data-size);position:absolute;bottom:6px;right:6px;z-index:4;
  background:#1745df;color:white;font:600 14px/1.4 system-ui;padding:3px 8px;border-radius:6px;pointer-events:none}
+.nk-block.is-sizing[data-guide]::before {content:"";position:absolute;pointer-events:none;z-index:3;
+ top:0;bottom:0;left:var(--guide-left);width:var(--guide-width);
+ background:linear-gradient(to right,#4163ec55 1px,transparent 1px) 0 0/5% 100%,
+ linear-gradient(to right,#4163ec99 1px,transparent 1px) 0 0/25% 100%;box-shadow:inset -1px 0 #4163ec99}
+.nk-block.is-sizing[data-guide=height]::before {left:0;width:100%;
+ background:linear-gradient(#4163ec55 1px,transparent 1px) 0 0/100% 8px;box-shadow:none}
 .builder-inspect {border-top:1px solid #ddd;padding-top:14px}
 .builder-inspect .q-field {min-width:0;width:100%}
 .builder-inspect .inspect-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%}
@@ -60,17 +66,32 @@ RESIZE = """e => {
     const start=vertical?Math.round(rect.height):parseFloat(original);
     const direction=box.style.marginRight==='auto' ? 2 : box.style.marginLeft==='auto' ? -1 : 1;
     const scale=direction*start / rect.width;
+    const snap=!!box.closest('.snap-grid');
+    const span=rect.width*100/(parseFloat(box.style.width)||100);
+    const anchor=direction===2 ? 0.5 : direction===-1 ? 1 : 0;
+    const guides=active=>{
+        if(!active){delete box.dataset.guide;return}
+        box.dataset.guide=vertical?'height':'width';
+        box.style.setProperty('--guide-width',span+'px');
+        const left=(box.getBoundingClientRect().width-span)*anchor-box.clientLeft;
+        box.style.setProperty('--guide-left',left+'px');
+    };
     let value=start;
     handle.setPointerCapture(e.pointerId);
     box.classList.add('is-sizing');
     const showSize=()=>box.dataset.size=vertical?`${value} px`:`${value}%`;
     showSize();
+    guides(snap && !e.altKey);
     handle.onpointermove = move => {
         if(move.pointerId!==e.pointerId)return;
+        const active=snap && !move.altKey;
+        const step=active?(vertical?8:5):1;
+        const round=n=>Math.round(n/step)*step;
         value=vertical
-          ? Math.max(0,Math.min(1200,Math.round(start+move.clientY-e.clientY)))
-          : Math.max(25,Math.min(100,Math.round(start+(move.clientX-e.clientX)*scale)));
+          ? Math.max(0,Math.min(1200,round(start+move.clientY-e.clientY)))
+          : Math.max(25,Math.min(100,round(start+(move.clientX-e.clientX)*scale)));
         box.style[property]=value+(vertical?'px':'%');
+        guides(active);
         showSize();
     };
     const cancel=event=>{
@@ -86,6 +107,9 @@ RESIZE = """e => {
         box.style[property]=original;
         box.classList.remove('is-sizing');
         delete box.dataset.size;
+        delete box.dataset.guide;
+        box.style.removeProperty('--guide-width');
+        box.style.removeProperty('--guide-left');
         if(commit && value!==start)emit(value);
     };
     const abort=()=>finish(false);
@@ -181,13 +205,30 @@ class Canvas:
             js_handler="""e=>{
           if (!e.dataTransfer.types.includes('application/x-neskit-canvas')) return;
           e.preventDefault();
-          const box=e.target.closest('.nk-block');
+          let box=e.target.closest('.nk-block');
+          let after=false;
+          // In a blank gap, use the closest edge of a sibling instead of appending.
+          const grid=e.target.closest('.ok-grid');
+          if(!box || (grid && grid.closest('.nk-block')===box)){
+            let distance=Infinity;
+            for(const item of (grid || e.currentTarget).querySelectorAll(':scope > .nk-block')){
+              const r=item.getBoundingClientRect();
+              const dx=Math.max(r.left-e.clientX,0,e.clientX-r.right);
+              const dy=Math.max(r.top-e.clientY,0,e.clientY-r.bottom);
+              const d=dx*dx+dy*dy;
+              if(d>=distance)continue;
+              distance=d;box=item;
+              after=dx>dy?e.clientX>r.right:e.clientY>r.top+r.height/2;
+            }
+          }
           e.currentTarget.classList.toggle('canvas-end', !box);
           e.currentTarget.querySelectorAll('.drop-before,.drop-after,.drop-inside').forEach(el=>el.classList.remove('drop-before','drop-after','drop-inside'));
           if (box) {
             const r=box.getBoundingClientRect();
-            const inside=box.classList.contains('canvas-container') && e.clientY>r.top+12 && e.clientY<r.bottom-12;
-            box.classList.add(inside?'drop-inside':e.clientY>r.top+r.height/2?'drop-after':'drop-before');
+            const direct=box===e.target.closest('.nk-block');
+            const inside=direct && box.classList.contains('canvas-container') && e.clientY>r.top+12 && e.clientY<r.bottom-12;
+            if(direct)after=e.clientY>r.top+r.height/2;
+            box.classList.add(inside?'drop-inside':after?'drop-after':'drop-before');
           }
         }""",
         )
@@ -208,7 +249,7 @@ class Canvas:
            if(!data) return;
            e.preventDefault();
            e.currentTarget.classList.remove('canvas-end');
-           const box=e.target.closest('.nk-block');
+           const box=e.currentTarget.querySelector('.drop-before,.drop-after,.drop-inside') || e.target.closest('.nk-block');
            const after=box?.classList.contains('drop-after') || false;
            const inside=box?.classList.contains('drop-inside') || false;
            e.currentTarget.querySelectorAll('.drop-before,.drop-after,.drop-inside').forEach(el=>el.classList.remove('drop-before','drop-after','drop-inside'));

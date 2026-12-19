@@ -3393,6 +3393,18 @@ def builder(
                         ]
                     }
                 device("desktop")
+                ui.switch(
+                    t("Snap", "Привязка"),
+                    on_change=lambda e: stage.classes(
+                        add="snap-grid" if e.value else None,
+                        remove=None if e.value else "snap-grid",
+                    ),
+                ).tooltip(
+                    t(
+                        "Width 5% · height 8 px · hold Alt for free sizing",
+                        "Ширина 5% · высота 8 px · удерживайте Alt для свободного размера",
+                    )
+                )
                 resize = ui.button(t("Full width"), on_click=toggle_width).props(
                     "flat no-caps"
                 )
