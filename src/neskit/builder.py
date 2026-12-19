@@ -915,6 +915,23 @@ class Draft:
         ids = [b.uid for b in copies[: len(roots)]]
         return appended.move_group(set(ids), at), ids
 
+    def wrap_group(self, selected: set[str], label: str) -> "Draft":
+        """Replace the first selected page slot with a card containing the selection."""
+        members = [
+            i
+            for i, b in enumerate(self.blocks)
+            if b.uid in selected and not b.container_uid and b.kind != "container"
+        ]
+        if len(members) < 2 or len(members) != len(selected):
+            raise ValueError("Select at least two top-level blocks without containers.")
+        if len(self.blocks) >= LIMIT:
+            raise ValueError("Too many blocks")
+        card = Block("container", label, "1")
+        blocks = list(self.blocks)
+        for i in members:
+            blocks[i] = replace(blocks[i], container_uid=card.uid)
+        return replace(self, blocks=(*blocks, card)).reorder(len(blocks), members[0])
+
     def move_group(self, selected: set[str], at: int) -> "Draft":
         """Insert siblings at a gap in the original order, keeping source links."""
         moving = [i for i, b in enumerate(self.blocks) if b.uid in selected]
