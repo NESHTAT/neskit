@@ -35,6 +35,9 @@ CSS = """
 .builder-inspect .q-field {min-width:0;width:100%}
 .builder-inspect .inspect-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%}
 .builder-inspect .q-btn {padding:6px 9px}
+.builder-inspect .size-presets {display:flex;flex-wrap:wrap;gap:4px;width:100%}
+.builder-inspect .size-presets .q-btn {padding:4px 6px;flex:auto;min-height:32px}
+.builder-inspect .size-presets .q-btn[aria-pressed=true] {background:#e8edff;color:#1745df!important}
 .builder-inspect .q-field .q-btn {padding:0;min-width:26px;min-height:26px;font-size:12px}
 .builder-line.is-selected {background:#e8edff;box-shadow:inset 3px 0 #4163ec}
 .builder-line.nested-line {padding-left:14px;border-left:2px solid #d6def5}
@@ -105,6 +108,7 @@ class Canvas:
         self.undo = undo
         self.redo = redo
         self.selected = ""
+        self.pending_size: tuple[ui.input, ui.input] | None = None
         self.copied_style: BlockStyle | None = None
         self.frames: dict[str, ui.column] = {}
         ui.add_css(CSS)
@@ -362,6 +366,11 @@ class Canvas:
                     changed = replace(style, width=value)
                 else:
                     return
+                # Keep a pending inspector edit in preview until Apply or Discard.
+                if self.selected == uid and self.pending_size is not None:
+                    width, height = self.pending_size
+                    (height if vertical else width).set_value(str(value))
+                    return
                 self.selected = uid
                 self.apply(i, changed)
 
@@ -393,6 +402,7 @@ class Canvas:
         if previous is not None and self.selected in self.frames:
             self.draft.blocks[previous].style.decorate(self.frames[self.selected])
         self.selected = uid
+        self.pending_size = None
         for key, frame in self.frames.items():
             frame.classes(
                 remove="is-selected", add="is-selected" if key == uid else None
@@ -447,6 +457,35 @@ class Canvas:
                     value=str(style.min_height) if style.min_height else "",
                     placeholder=t("Auto", "Авто"),
                 ).props("outlined dense inputmode=numeric maxlength=4")
+            with (
+                ui.element("div")
+                .classes("size-presets")
+                .props(
+                    f'role="group" aria-label="{t("Quick sizing", "Быстрые размеры")}"'
+                )
+            ):
+                presets = {}
+                for percent in (25, 33, 50, 75, 100):
+                    presets[percent] = ui.button(
+                        f"{percent}%",
+                        on_click=lambda p=percent: width.set_value(str(p)),
+                    ).props("flat dense no-caps")
+                auto_height = ui.button(
+                    t("Auto height", "Автовысота"),
+                    on_click=lambda: height.set_value(""),
+                ).props("flat dense no-caps")
+
+            def mark_sizes() -> None:
+                for percent, button in presets.items():
+                    button.props(
+                        f"aria-pressed={str(width.value == str(percent)).lower()}"
+                    )
+                auto_height.props(
+                    f"aria-pressed={str(height.value in ('', '0')).lower()}"
+                )
+
+            mark_sizes()
+            with ui.element("div").classes("inspect-grid"):
                 padding = ui.input(
                     t("Padding (px)", "Отступ (px)"), value=str(style.padding)
                 ).props("outlined dense inputmode=numeric maxlength=2")
@@ -537,6 +576,7 @@ class Canvas:
                     or self.draft.blocks[i] != block
                 ):
                     return
+                mark_sizes()
                 try:
                     values = [
                         width.value,
@@ -566,12 +606,14 @@ class Canvas:
                         min_height=int(values[4]),
                     )
                 except ValueError as exc:
+                    self.pending_size = (width, height)
                     error.set_text(t(str(exc)) if commit or copy else "")
                     status.set_text(
                         t("Check the style values.", "Проверьте параметры стиля.")
                     )
                     return
                 error.set_text("")
+                self.pending_size = (width, height) if setting != style else None
                 if copy:
                     self.copied_style = setting
                     paste.enable()

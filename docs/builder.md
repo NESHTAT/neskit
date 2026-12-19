@@ -500,6 +500,11 @@ change. Press **Esc** during either resize to cancel. In **Properties**, set
 **Min height (px)** to 0–1200 or clear it for automatic sizing. Content can
 grow beyond the minimum when text wraps on a phone.
 
+Choose **25%**, **33%**, **50%**, **75%** or **100%** for a quick width
+preview. **Auto height** clears the minimum. If you have pending style edits,
+dragging a handle updates the same preview. Choose **Apply style** to save
+everything as one undo step, or **Discard** to return to the saved style.
+
 Valid edits appear immediately on the canvas. **Apply style** commits the
 changes to the draft and generated Python in a single undo step. **Discard**
 or selecting another block abandons the preview. **Copy style** copies the
