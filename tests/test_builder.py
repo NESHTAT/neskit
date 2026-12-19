@@ -167,6 +167,33 @@ def test_linked_chart_moves_and_legacy_drafts():
         Draft((Block("chart", "Plan", "A:20", source=1),))
 
 
+def test_wrap_nonadjacent_blocks():
+    draft = Draft(
+        (
+            Block("title", "Workshop", uid="heading"),
+            Block("slider", "People", "4", uid="people"),
+            Block("action", "Add", "add:1", source=2, uid="add"),
+            Block("text", "People: {1}", uid="note", text_refs=("people",)),
+        )
+    )
+    grouped = draft.wrap_group({"note", "people"}, "Class")
+    card = grouped.blocks[1]
+    assert card.kind == "container"
+    assert [grouped.blocks[i].uid for i in grouped.children(card.uid)] == [
+        "people",
+        "note",
+    ]
+    assert grouped.blocks[3].source == 3
+    assert restore(serialize(grouped)) == grouped
+    with pytest.raises(ValueError):
+        grouped.wrap_group({"people", "note"}, "Nested")
+    with pytest.raises(ValueError):
+        grouped.wrap_group({card.uid, "heading"}, "Nested")
+    flat = grouped.reorder(1, None)
+    assert [b.uid for b in flat.blocks] == ["heading", "people", "note", "add"]
+    assert flat.blocks[-1].source == 2
+
+
 def test_paste_group_tracks_sources_and_children():
     original = Draft(
         (

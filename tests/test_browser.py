@@ -762,6 +762,35 @@ def test_container_canvas(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_group_container(page):
+    page.set_viewport_size({"width": 1440, "height": 1200})
+    page.goto(page.url + "builder?example=workshop")
+    preview = page.locator(".builder-preview")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    for i in (4, 2, 3):
+        click(f"Select block {i}")
+    click("Group in container")
+    card = preview.locator(".canvas-container")
+    expect(card.locator(".nk-block")).to_have_count(3)
+    preview.get_by_role("button", name="Large group").click()
+    expect(card).to_contain_text("64")
+    card.focus()
+    click("Ungroup")
+    expect(card).to_have_count(0)
+    expect(preview.locator(".grouped")).to_have_count(3)
+    preview.get_by_role("button", name="Large group").click()
+    expect(preview.locator('[data-uid="total"]')).to_contain_text("64")
+    click("Undo")
+    expect(card.locator(".nk-block")).to_have_count(3)
+    click("Undo")
+    expect(card).to_have_count(0)
+    expect(preview.locator(".nk-block")).to_have_count(7)
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_group_clipboard(page):
     page.set_viewport_size({"width": 1440, "height": 1200})
     page.goto(page.url + "builder?example=workshop")

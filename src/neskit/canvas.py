@@ -396,6 +396,27 @@ class Canvas:
             self.group = set(ids)
             self.select(ids[0])
 
+    def wrap_group(self) -> None:
+        try:
+            new = self.draft.wrap_group(self.group, t("Group", "Группа"))
+        except ValueError as exc:
+            ui.notify(t(str(exc)), type="warning")
+            return
+        card = next(b.container_uid for b in new.blocks if b.uid == self.selected)
+        self.update(new)
+        if card in self.frames:
+            self.select(card)
+
+    def ungroup(self, i: int) -> None:
+        card = self.draft.blocks[i].uid
+        children = [self.draft.blocks[j].uid for j in self.draft.children(card)]
+        if not children:
+            return
+        self.remove(i)
+        if card not in self.frames:
+            self.group = set(children) if len(children) > 1 else set()
+            self.select(children[0])
+
     def group_properties(self, i: int) -> None:
         parent = self.draft.blocks[i].container_uid
         siblings = self.draft.children(parent)
@@ -403,6 +424,13 @@ class Canvas:
         ui.label(t(f"Selected: {len(indices)}", f"Выбрано: {len(indices)}")).props(
             'role="status"'
         )
+        if not parent and all(
+            self.draft.blocks[j].kind != "container" for j in indices
+        ):
+            ui.button(
+                t("Group in container", "Объединить в контейнер"),
+                on_click=self.wrap_group,
+            ).props("outline no-caps")
         with ui.row().classes("gap-1"):
             ui.button(
                 t("Copy selection", "Копировать выделение"), on_click=self.copy_group
@@ -673,6 +701,11 @@ class Canvas:
                     t("Edit container", "Настроить контейнер"),
                     on_click=lambda: self.edit(block.kind, i, None, ""),
                 ).props("outline no-caps")
+                if self.draft.children(uid):
+                    ui.button(
+                        t("Ungroup", "Разгруппировать"),
+                        on_click=lambda: self.ungroup(i),
+                    ).props("outline no-caps")
             if self.device != "desktop":
                 device_name = (
                     t("Phone", "Телефон")

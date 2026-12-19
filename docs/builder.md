@@ -505,6 +505,18 @@ out of order. In **Properties**, choose a shared width or align the blocks
 for the active device. Each change takes one **Undo**. Press **Esc** or
 choose **Deselect all** to finish. Selection itself is not exported.
 
+## Group blocks in a container { #grouping }
+
+In the pottery workshop, select both sliders and the formula in **Layout**.
+Choose **Group in container**. A card replaces the first selected block.
+The blocks keep their order and button links. Use **Edit container** to
+rename the card or change its column count.
+
+Select the card and choose **Ungroup** to return its contents to the page
+together at the card's position. To restore gaps between nonadjacent blocks,
+undo the original grouping instead. The card takes one extra slot out of
+24. Containers cannot be nested.
+
 ## Copy a group { #clipboard }
 
 Select several blocks and choose **Duplicate selection** to insert copies

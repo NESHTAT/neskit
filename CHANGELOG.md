@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a53 · Group in container
+
+- Wrap selected page blocks in a card while preserving order and references.
+- Ungroup a card and keep its contents selected. Each operation takes one Undo.
+
 ## 0.1.0a52 · Group clipboard
 
 - Copy, paste or duplicate selected blocks on the same page, including container children.
