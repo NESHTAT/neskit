@@ -17,6 +17,7 @@ from nicegui import events, ui
 
 from . import backup
 from .builder import Draft, builder, python_source, serialize
+from .components import Library
 from .core import App
 from .gallery import starter_preview
 from .i18n import install, ru, switcher, t
@@ -165,6 +166,7 @@ class Workspace:
     def __init__(self, root: Path):
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
+        self.library = Library(self.root)
         self.projects: dict[str, Project] = {}
         self.closing = False
         for folder in sorted(self.root.iterdir()):
@@ -278,7 +280,7 @@ def dashboard(manager: Workspace) -> App:
         install()
         key = ui.context.client.request.query_params.get("project")
         if key is None:
-            builder(manager.create_draft)
+            builder(manager.create_draft, library=manager.library)
             return
         project = manager.projects.get(key)
         try:
@@ -291,7 +293,12 @@ def dashboard(manager: Workspace) -> App:
             ui.link(t("Workspace"), "/")
             ui.label(t(str(exc))).classes("text-negative")
             return
-        builder(manager.create_draft, project_history=history, revision=revision)
+        builder(
+            manager.create_draft,
+            library=manager.library,
+            project_history=history,
+            revision=revision,
+        )
 
     def register_preview(key: str) -> None:
         @app.page(f"/preview/{key}")

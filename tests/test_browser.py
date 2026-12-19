@@ -990,6 +990,42 @@ def test_size_presets_and_pending_resize(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_component_library(page):
+    page.set_viewport_size({"width": 1500, "height": 1200})
+    url = page.url + "builder?example="
+    page.goto(url + "workshop")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    click("Select block 4")
+    click("My components")
+    page.get_by_label("Component name", exact=True).fill("Kit")
+    click("Save selection")
+    expect(page.get_by_text("Also select “Participants”.")).to_be_visible()
+    click("Close")
+    expect(page.get_by_role("dialog")).to_be_hidden()
+    for i in (2, 3, 5, 6, 7):
+        click(f"Select block {i}")
+    click("My components")
+    page.get_by_label("Component name", exact=True).fill("Kit")
+    click("Save selection")
+    expect(page.get_by_text("Kit", exact=True)).to_be_visible()
+    page.goto(url + "blank")
+    preview = page.locator(".builder-preview")
+    for count in (6, 12):
+        click("My components")
+        click("Insert")
+        expect(page.get_by_role("dialog")).to_be_hidden()
+        expect(preview.locator(".nk-block")).to_have_count(count)
+    preview.get_by_role("button", name="Large group").last.click()
+    expect(preview.locator(".nk-block").nth(8)).to_contain_text("64")
+    expect(preview.locator(".nk-block").nth(2)).to_contain_text("24")
+    click("Undo")
+    expect(preview.locator(".nk-block")).to_have_count(6)
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_project_layers(page):
     page.set_viewport_size({"width": 1500, "height": 1200})
     page.goto(page.url + "builder?example=workshop")

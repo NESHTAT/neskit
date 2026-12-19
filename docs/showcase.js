@@ -281,6 +281,7 @@
   board.ondragover = event => {
     if (!drag) return;
     event.preventDefault();
+    event.dataTransfer.dropEffect = drag.dataset.add ? 'copy' : 'move';
     clearDrop();
     event.target.closest('[data-uid]')?.classList.add('drop');
   };

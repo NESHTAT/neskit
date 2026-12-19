@@ -23,7 +23,7 @@ See the [transport notes](PROTOCOL.md).
 ```bash
 uv build
 uv venv --python 3.12 .venv-demo
-uv pip install --python .venv-demo/bin/python dist/neskit-0.1.0a57-py3-none-any.whl
+uv pip install --python .venv-demo/bin/python dist/neskit-0.1.0a58-py3-none-any.whl
 .venv-demo/bin/neskit hello
 ```
 

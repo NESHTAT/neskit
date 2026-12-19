@@ -505,6 +505,24 @@ out of order. In **Properties**, choose a shared width or align the blocks
 for the active device. Each change takes one **Undo**. Press **Esc** or
 choose **Deselect all** to finish. Selection itself is not exported.
 
+## My components { #my-components }
+
+Reuse a block, a selection or a whole container across Workspace projects.
+
+1. In the pottery workshop, select both sliders and the formula in **Layout**.
+2. Open **My components**, enter “Materials calculator” and choose **Save selection**.
+3. Open another project in the same Workspace, choose **My components**
+   and click **Insert**. The copy appears at the end of the page. One **Undo**
+   removes the entire insertion.
+
+Containers include their children. Select all inputs and targets used by
+formulas and actions. Cross-page links are not supported. Each insertion is
+independent. Removing an entry from the library leaves existing copies intact.
+Components store applied settings and initial values, not live preview inputs.
+
+The Workspace root stores up to 48 components in `.neskit-components.json`.
+Project archives exclude the shared library.
+
 ## Layers { #layers }
 
 Expand **Layers** above Properties. Give a block a short name to find it

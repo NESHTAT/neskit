@@ -17,7 +17,8 @@ from neskit.builder import (
     restore,
     serialize,
 )
-from neskit.layouts import order_insights
+from neskit.components import Library, MissingBlock, component
+from neskit.layouts import order_insights, workshop
 from neskit.workspace import Workspace
 
 
@@ -165,6 +166,28 @@ def test_linked_chart_moves_and_legacy_drafts():
     assert moved.reorder(1, None).blocks[0].source == 0
     with pytest.raises(ValueError):
         Draft((Block("chart", "Plan", "A:20", source=1),))
+
+
+def test_component_library(tmp_path):
+    draft = workshop().wrap_group({"people", "portions", "total"}, "Materials")
+    card = draft.blocks[1]
+    with pytest.raises(MissingBlock, match="Participants"):
+        component(draft, {"total"})
+    assert component(draft, {"people"}).blocks[0].container_uid == ""
+    library = Library(tmp_path)
+    library.add("Materials", draft, {card.uid})
+    with pytest.raises(ValueError, match="already"):
+        library.add("materials", draft, {"people"})
+    raw = Library(tmp_path).entries()["Materials"]
+    saved = restore(raw)
+    assert len(saved.blocks) == 4
+    assert saved.children(saved.blocks[0].uid) == [1, 2, 3]
+    assert saved.blocks[3].text_refs == tuple(b.uid for b in saved.blocks[1:3])
+    assert "Large group" not in raw
+    with pytest.raises(ValueError, match="changed"):
+        library.remove("Materials", "stale")
+    library.remove("Materials", raw)
+    assert library.entries() == {}
 
 
 def test_container_spacing_and_columns():

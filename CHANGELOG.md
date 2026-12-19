@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a58 · My components
+
+- Save self-contained selections and cards in a shared local Workspace library.
+- Insert independent copies with remapped references and undo each insertion in one step.
+
 ## 0.1.0a57 · Project layers
 
 - Save layer preferences per page in Workspace, with conflict checks across tabs.

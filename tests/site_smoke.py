@@ -56,9 +56,21 @@ def main():
                 assert draft.blocks[draft.blocks[-1].source - 1].value == "50"
                 compile(python_source(draft), "sales-plan.py", "exec")
                 cells = page.locator(".demo-cells")
-                page.locator('[data-add="counter"]').drag_to(
-                    cells.locator("[data-uid=target]")
+                target = cells.locator("[data-uid=target]")
+                target.evaluate(
+                    "el=>el.scrollIntoView({block:'center',behavior:'instant'})"
                 )
+                page.locator('[data-add="counter"]').hover()
+                page.mouse.down()
+                try:
+                    # Traverse the drop zone so Chromium dispatches dragover before release.
+                    area = target.bounding_box()
+                    assert area
+                    page.mouse.move(area["x"] + 24, area["y"] + 24, steps=12)
+                    page.mouse.move(area["x"] + 32, area["y"] + 32)
+                    expect(cells.locator("[data-uid=target].drop")).to_be_visible()
+                finally:
+                    page.mouse.up()
                 cells.get_by_text("Increment").click()
                 page.locator("#block-width").fill("80")
                 page.locator("#block-color").fill("#ddeeff")
