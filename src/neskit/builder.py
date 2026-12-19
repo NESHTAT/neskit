@@ -15,7 +15,7 @@ from nicegui import events, ui
 import neskit as nk
 
 from .api_table import ApiSource, ApiTable
-from .block_style import DESIGN_KEYS, DEVICE_KEYS, BlockStyle
+from .block_style import CARD_KEYS, DESIGN_KEYS, DEVICE_KEYS, BlockStyle
 from .core import _ARITHMETIC, _SLOT, _check_slots
 from .dataset import Dataset, Report, Sum, aggregate
 from .formats import DataIssue, check_columns
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from .revisions import History, Revision
 
 LIMIT = 24
-VERSION = 27
+VERSION = 28
 FORMAT = f"neskit/{VERSION}"
 TABLES = ("table", "sqlite", "api")
 PAGE_LIMIT = 8
@@ -1463,6 +1463,10 @@ def restore(raw: str) -> Draft:
             if not isinstance(items, list) or len(items) > LIMIT:
                 raise ValueError
             if not all(isinstance(item, dict) for item in items):
+                raise ValueError
+            if version < 28 and any(
+                set(CARD_KEYS).intersection(item.get("style", {})) for item in items
+            ):
                 raise ValueError
             if version < 27 and any(
                 set(DEVICE_KEYS).intersection(item.get("style", {})) for item in items

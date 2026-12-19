@@ -167,6 +167,22 @@ def test_linked_chart_moves_and_legacy_drafts():
         Draft((Block("chart", "Plan", "A:20", source=1),))
 
 
+def test_container_spacing_and_columns():
+    style = BlockStyle(card_padding=0, card_gap=48, phone_columns=2, tablet_columns=3)
+    draft = Draft((Block("container", "Card", "1", style=style),))
+    assert restore(serialize(draft)) == draft
+    assert "phone_columns=2" in python_source(draft)
+    with pytest.raises(ValueError):
+        restore(serialize(draft).replace(FORMAT, "neskit/27"))
+    old = Draft((Block("container", "Card", "1", uid="card"),))
+    assert restore(serialize(old).replace(FORMAT, "neskit/27")) == old
+    for bad in (-2, 49, True, 2.5):
+        with pytest.raises(ValueError):
+            BlockStyle(card_gap=bad)
+    with pytest.raises(ValueError):
+        BlockStyle(phone_columns=4)
+
+
 def test_wrap_nonadjacent_blocks():
     draft = Draft(
         (

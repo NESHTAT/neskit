@@ -7,6 +7,7 @@ from nicegui import ui
 
 EFFECTS = {"none": "None", "fade": "Fade", "rise": "Rise", "zoom": "Zoom"}
 DEVICE_KEYS = ("tablet_width", "tablet_position", "phone_width", "phone_position")
+CARD_KEYS = ("card_gap", "card_padding", "tablet_columns", "phone_columns")
 DESIGN_KEYS = (
     "position",
     "align",
@@ -15,6 +16,7 @@ DESIGN_KEYS = (
     "border",
     "min_height",
     *DEVICE_KEYS,
+    *CARD_KEYS,
 )
 
 
@@ -37,6 +39,10 @@ class BlockStyle:
     tablet_position: str = ""
     phone_width: int = 0
     phone_position: str = ""
+    card_gap: int = -1
+    card_padding: int = -1
+    tablet_columns: int = 0
+    phone_columns: int = 0
 
     def __post_init__(self) -> None:
         for width in (self.tablet_width, self.phone_width):
@@ -71,6 +77,10 @@ class BlockStyle:
             (self.size, 0, 64),
             (self.radius, -1, 48),
             (self.min_height, 0, 1200),
+            (self.card_gap, -1, 48),
+            (self.card_padding, -1, 48),
+            (self.tablet_columns, 0, 3),
+            (self.phone_columns, 0, 3),
         ):
             if type(value) is not int or not low <= value <= high:
                 raise ValueError(f"Use a whole number between {low} and {high}")
@@ -122,6 +132,17 @@ class BlockStyle:
     def decorate(self, box: ui.column, device: str = "") -> None:
         width, position = self.layout(device)
         styles = [f"width:{width}%", f"padding:{self.padding}px"]
+        if self.card_gap >= 0:
+            styles.append(f"--nk-card-gap:{self.card_gap}px")
+        if self.card_padding >= 0:
+            styles.append(f"--nk-card-padding:{self.card_padding}px")
+        for mode, columns in (
+            ("tablet", self.tablet_columns),
+            ("phone", self.phone_columns),
+        ):
+            if columns and (not device or device == mode):
+                key = "preview" if device else mode
+                styles.append(f"--nk-{key}-cols:{columns}")
         if not device and any(getattr(self, k) for k in DEVICE_KEYS):
             for mode in ("tablet", "phone"):
                 w, p = self.layout(mode)

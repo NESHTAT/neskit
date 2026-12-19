@@ -34,7 +34,7 @@ Containers cannot contain other containers.
 **Duplicate** copies the entire group and reconnects internal actions and
 charts to the new blocks. It copies layout, not stored records. Removing
 a container keeps its children on the page. Exported Python uses `nk.card`
-and `nk.grid`. Drafts saved in `neskit/27` require a50 or later.
+and `nk.grid`. Drafts saved in `neskit/28` require a54 or later.
 
 ```python
 with nk.card("Weekly plan", responsive=True):
@@ -516,6 +516,17 @@ Select the card and choose **Ungroup** to return its contents to the page
 together at the card's position. To restore gaps between nonadjacent blocks,
 undo the original grouping instead. The card takes one extra slot out of
 24. Containers cannot be nested.
+
+## Container spacing and columns { #container-layout }
+
+Select the card. **Grid gap (px)** sets the space between child blocks.
+**Card padding (px)** sets the space inside the card border. Use whole
+numbers from 0 to 48. Zero removes the space; clear a field to use the theme.
+
+Try three columns under **Edit container**, two under **Tablet columns**
+and one under **Phone columns**. Switch previews and choose **Apply style**.
+**Auto** stacks blocks when space is limited. An explicit column count
+overrides automatic stacking even in a narrow card.
 
 ## Copy a group { #clipboard }
 

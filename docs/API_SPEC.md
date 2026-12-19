@@ -1,4 +1,4 @@
-# Python API · 0.1.0a53
+# Python API · 0.1.0a54
 
 `app.navigate(path)` opens a registered page in the current tab. Use
 `nk.button("Next", lambda: app.navigate("/plan"))` with an `@app.page("/plan")`
@@ -118,6 +118,9 @@ before the state changes. Use nonblank labels. See the [examples](studio.md).
   compose nested containers. Grids have 1–6 columns, one at ≤700 px.
   With `responsive=True`, a grid directly inside the card also stacks when
   the card's content width is 420 px or less, even on a wide screen.
+  Builder exports can override this automatic stacking with `BlockStyle`
+  fields `phone_columns` and `tablet_columns` (0 for auto, 1–3 explicit).
+  `card_gap` and `card_padding` accept 0–48 px, or -1 for theme defaults.
 * `sidebar(label="Menu")` adds a page drawer with a toggle; use once per page.
 * `with tabs("A", "B") as view:` expects exactly one `with view.panel(name):`
   per distinct name. All panels are built on mount.

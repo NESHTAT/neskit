@@ -762,6 +762,42 @@ def test_container_canvas(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_container_layout(page):
+    page.set_viewport_size({"width": 1440, "height": 1200})
+    page.goto(page.url + "builder?example=workshop")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    for i in (2, 3, 4):
+        click(f"Select block {i}")
+    click("Group in container")
+    card = page.locator(".builder-preview .nk-responsive-card")
+    grid = card.locator(".ok-grid")
+    page.get_by_label("Grid gap (px)", exact=True).fill("12")
+    page.get_by_label("Card padding (px)", exact=True).fill("0")
+    expect(grid).to_have_css("gap", "12px")
+    expect(card).to_have_css("padding", "0px")
+    for device, cols in (("Tablet", "3"), ("Phone", "2")):
+        page.get_by_role("combobox", name=device + " columns").click()
+        page.get_by_role("option", name=cols, exact=True).click()
+        expect(page.get_by_role("option")).to_have_count(0)
+        click(device + " preview")
+        expect(page.locator(".canvas-container.is-selected")).to_have_count(1)
+        page.wait_for_function(
+            "n=>getComputedStyle(document.querySelector('.canvas-container .ok-grid')).gridTemplateColumns.split(' ').length===n",
+            arg=int(cols),
+            timeout=5000,
+        )
+    click("Apply style")
+    click("Desktop preview")
+    expect(grid).to_have_css("gap", "12px")
+    click("Undo")
+    expect(page.get_by_label("Grid gap (px)", exact=True)).to_have_value("")
+    expect(card).not_to_have_css("padding", "0px")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_group_container(page):
     page.set_viewport_size({"width": 1440, "height": 1200})
     page.goto(page.url + "builder?example=workshop")
