@@ -167,6 +167,26 @@ def test_linked_chart_moves_and_legacy_drafts():
         Draft((Block("chart", "Plan", "A:20", source=1),))
 
 
+def test_paste_group_tracks_sources_and_children():
+    original = Draft(
+        (
+            Block("slider", "People", "4", uid="people"),
+            Block("container", "Card", "1", uid="card"),
+            Block("action", "Add", "add:1", source=1, uid="add", container_uid="card"),
+            Block("text", "Note", uid="note"),
+        )
+    )
+    selected = frozenset({"card", "note"})
+    moved = original.reorder(0, 3)
+    pasted, ids = moved.paste_group(original, selected, 0)
+    (child,) = pasted.children(ids[0])
+    assert pasted.blocks[pasted.blocks[child].source - 1].uid == "people"
+    assert pasted.blocks[child].uid != "add"
+    assert restore(serialize(pasted)) == pasted
+    with pytest.raises(ValueError, match="original source"):
+        Draft(()).paste_group(original, selected, 0)
+
+
 def test_group_move_remaps_sources():
     draft = Draft(
         (

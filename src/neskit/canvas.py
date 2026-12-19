@@ -112,6 +112,7 @@ class Canvas:
         self.redo = redo
         self.selected = ""
         self.group: set[str] = set()
+        self.clipboard: tuple[Draft, frozenset[str]] | None = None
         self.pickers: dict[str, ui.button] = {}
         self.device = "desktop"
         self.pending_style: BlockStyle | None = None
@@ -224,6 +225,14 @@ class Canvas:
             }
             if(!e.target.matches('.builder-preview,.nk-block'))return;
             const key=e.key.toLowerCase(), mod=e.metaKey||e.ctrlKey;
+            if(mod && !e.shiftKey && !window.getSelection()?.toString()){
+                if(e.code==='KeyC' && e.currentTarget.querySelector('.nk-block.grouped')){
+                    e.preventDefault();emit('copy');return;
+                }
+                if(e.code==='KeyV' && e.currentTarget.querySelector('.paste-group')){
+                    e.preventDefault();emit('paste');return;
+                }
+            }
             const action=mod ? (key==='z' ? (e.shiftKey?'redo':'undo') : key==='d'?'duplicate':'') :
               ({delete:'remove',backspace:'remove',escape:'clear',enter:'edit'})[key];
             if(action){e.preventDefault();emit(action)}
@@ -239,8 +248,15 @@ class Canvas:
             self.redo()
         elif action == "clear":
             self.select("")
+        elif action == "paste":
+            self.paste_group()
         elif self.group:
-            return
+            if action == "copy":
+                self.copy_group()
+            elif action == "duplicate":
+                self.paste_group(duplicate=True)
+            else:
+                return
         elif i is not None:
             if action == "duplicate":
                 self.duplicate(i)
@@ -344,6 +360,42 @@ class Canvas:
             return
         self.update(self.draft.move_group(self.group, at))
 
+    def copy_group(self) -> None:
+        self.clipboard = self.draft, frozenset(self.group)
+        self.select(self.selected)
+        ui.notify(t("Selection copied", "Выделение скопировано"))
+
+    def paste_group(self, *, duplicate: bool = False) -> None:
+        clip = (self.draft, frozenset(self.group)) if duplicate else self.clipboard
+        if not clip:
+            return
+        original, selected = clip
+        parent = next(b.container_uid for b in original.blocks if b.uid in selected)
+        i = self.index()
+        if i is not None and self.draft.blocks[i].container_uid != parent:
+            ui.notify(
+                t(
+                    "Select a block on the original level.",
+                    "Выберите блок на исходном уровне.",
+                ),
+                type="warning",
+            )
+            return
+        anchors = self.group or {self.selected}
+        at = max(
+            (i + 1 for i, b in enumerate(self.draft.blocks) if b.uid in anchors),
+            default=len(self.draft.blocks),
+        )
+        try:
+            new, ids = self.draft.paste_group(original, selected, at)
+            self.update(new)
+        except ValueError as exc:
+            ui.notify(t(str(exc)), type="warning")
+            return
+        if ids[0] in self.frames:
+            self.group = set(ids)
+            self.select(ids[0])
+
     def group_properties(self, i: int) -> None:
         parent = self.draft.blocks[i].container_uid
         siblings = self.draft.children(parent)
@@ -351,6 +403,14 @@ class Canvas:
         ui.label(t(f"Selected: {len(indices)}", f"Выбрано: {len(indices)}")).props(
             'role="status"'
         )
+        with ui.row().classes("gap-1"):
+            ui.button(
+                t("Copy selection", "Копировать выделение"), on_click=self.copy_group
+            ).props("flat no-caps")
+            ui.button(
+                t("Duplicate selection", "Дублировать выделение"),
+                on_click=lambda: self.paste_group(duplicate=True),
+            ).props("flat no-caps")
 
         def arrange(*, position: str | None = None, percent: int | None = None) -> None:
             blocks = list(self.draft.blocks)
@@ -573,6 +633,10 @@ class Canvas:
         self.inspector.clear()
         with self.inspector:
             ui.label(t("Properties")).classes("builder-caption")
+            if self.clipboard:
+                ui.button(
+                    t("Paste blocks", "Вставить блоки"), on_click=self.paste_group
+                ).props("outline no-caps").classes("paste-group")
             if i is None:
                 ui.label(
                     t(

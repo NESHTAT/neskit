@@ -171,6 +171,8 @@ RU = {
     "Cancel": "Отмена",
     "Close": "Закрыть",
     "Live preview": "Предпросмотр",
+    "Too many blocks": "Слишком много блоков",
+    "The original source is missing.": "Исходный блок удалён. Скопируйте выделение заново.",
     "Restore backup": "Восстановить из копии",
     "Stopped": "Остановлен",
     "Starting": "Запускается",

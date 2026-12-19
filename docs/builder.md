@@ -505,6 +505,21 @@ out of order. In **Properties**, choose a shared width or align the blocks
 for the active device. Each change takes one **Undo**. Press **Esc** or
 choose **Deselect all** to finish. Selection itself is not exported.
 
+## Copy a group { #clipboard }
+
+Select several blocks and choose **Duplicate selection** to insert copies
+right after them. To place them elsewhere, choose **Copy selection**, select
+a block on the same level and choose **Paste blocks**. Deselect everything
+to paste at the end of that level.
+
+Containers include their children. Copy a formula with its inputs to
+calculate from the new inputs. References outside the selection still
+point to the originals. One **Undo** reverses the entire paste.
+
+With the canvas focused, use **Ctrl+C**, **Ctrl+V** and **Ctrl+D** (on Mac,
+use **⌘** instead of **Ctrl**). The Builder clipboard is local to the
+current page and clears when you switch pages.
+
 ## Design on the canvas { #canvas }
 
 ![Selected heading with resize handles and style properties](screens/builder-canvas.png)

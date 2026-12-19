@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a52 · Group clipboard
+
+- Copy, paste or duplicate selected blocks on the same page, including container children.
+- Remap internal references to the copies and keep external links attached to the original blocks.
+
 ## 0.1.0a51 · Multi-selection
 
 - Select sibling blocks with Shift-click or the layout list. Drag or move them together without changing their relative order or links.
