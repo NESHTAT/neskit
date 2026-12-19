@@ -40,6 +40,9 @@ CSS = """
 .builder-inspect .size-presets .q-btn[aria-pressed=true] {background:#e8edff;color:#1745df!important}
 .builder-inspect .q-field .q-btn {padding:0;min-width:26px;min-height:26px;font-size:12px}
 .builder-line.is-selected {background:#e8edff;box-shadow:inset 3px 0 #4163ec}
+.ok-panel .builder-list .builder-line .pick-block {padding:2px;min-width:24px}
+.builder-line .pick-block[aria-pressed=true] {color:#1745df!important}
+.builder-preview .nk-block.grouped>:is(.canvas-resize,.canvas-height) {visibility:hidden}
 .builder-line.nested-line {padding-left:14px;border-left:2px solid #d6def5}
 .canvas-empty {width:100%;text-align:center;padding:18px 8px;border:1px dashed #8297ed;color:var(--ok-muted)}
 .builder-preview .canvas-container.drop-inside {outline:2px solid #4163ec;background:#4163ec12}
@@ -108,6 +111,8 @@ class Canvas:
         self.undo = undo
         self.redo = redo
         self.selected = ""
+        self.group: set[str] = set()
+        self.pickers: dict[str, ui.button] = {}
         self.device = "desktop"
         self.pending_style: BlockStyle | None = None
         self.pending_size: tuple[ui.input, ui.input] | None = None
@@ -133,6 +138,14 @@ class Canvas:
                 block.style.decorate(self.frames[block.uid], self.device)
             return True
         self.frames.clear()
+        self.pickers.clear()
+        members = [b for b in draft.blocks if b.uid in self.group]
+        if (
+            self.selected not in self.group
+            or len(members) != len(self.group)
+            or len({b.container_uid for b in members}) != 1
+        ):
+            self.group.clear()
         if self.index() is None:
             self.selected = ""
         return False
@@ -205,8 +218,11 @@ class Canvas:
             "keydown",
             self.shortcut,
             js_handler="""e=>{
-            if(e.repeat || e.altKey || e.target.closest('.wide-preview') ||
-               !e.target.matches('.builder-preview,.nk-block'))return;
+            if(e.repeat || e.altKey || e.target.closest('.wide-preview'))return;
+            if(e.key==='Escape' && e.currentTarget.querySelector('.nk-block.grouped')){
+                e.preventDefault();emit('clear');return;
+            }
+            if(!e.target.matches('.builder-preview,.nk-block'))return;
             const key=e.key.toLowerCase(), mod=e.metaKey||e.ctrlKey;
             const action=mod ? (key==='z' ? (e.shiftKey?'redo':'undo') : key==='d'?'duplicate':'') :
               ({delete:'remove',backspace:'remove',escape:'clear',enter:'edit'})[key];
@@ -223,6 +239,8 @@ class Canvas:
             self.redo()
         elif action == "clear":
             self.select("")
+        elif self.group:
+            return
         elif i is not None:
             if action == "duplicate":
                 self.duplicate(i)
@@ -284,6 +302,101 @@ class Canvas:
             return
         self.update(self.draft.reorder(i, None))
 
+    def selection_button(self, uid: str, number: int) -> None:
+        label = t(f"Select block {number}", f"Выделить блок {number}")
+        self.pickers[uid] = (
+            ui.button(icon="check_box_outline_blank", on_click=lambda: self.toggle(uid))
+            .props(f'flat dense size=sm aria-label="{label}"')
+            .classes("pick-block")
+            .tooltip(label)
+        )
+
+    def toggle(self, uid: str) -> None:
+        if uid not in self.frames:
+            return
+        chosen = self.group.copy() or ({self.selected} if self.selected else set())
+        chosen.symmetric_difference_update({uid})
+        members = [b for b in self.draft.blocks if b.uid in chosen]
+        if len({b.container_uid for b in members}) > 1:
+            ui.notify(
+                t(
+                    "Select blocks in the same container.",
+                    "Выберите блоки в одном контейнере или на одном уровне страницы.",
+                ),
+                type="warning",
+            )
+            return
+        self.group = chosen if len(chosen) > 1 else set()
+        self.select(members[0].uid if members else "")
+
+    def move_group(self, at: int, parent: str, target: str = "") -> None:
+        i = self.index()
+        if i is None or not self.group or target in self.group:
+            return
+        if parent != self.draft.blocks[i].container_uid:
+            ui.notify(
+                t(
+                    "Move the selection within its container.",
+                    "Перемещайте выделение внутри текущего контейнера.",
+                ),
+                type="warning",
+            )
+            return
+        self.update(self.draft.move_group(self.group, at))
+
+    def group_properties(self, i: int) -> None:
+        parent = self.draft.blocks[i].container_uid
+        siblings = self.draft.children(parent)
+        indices = [j for j in siblings if self.draft.blocks[j].uid in self.group]
+        ui.label(t(f"Selected: {len(indices)}", f"Выбрано: {len(indices)}")).props(
+            'role="status"'
+        )
+
+        def arrange(*, position: str | None = None, percent: int | None = None) -> None:
+            blocks = list(self.draft.blocks)
+            for j in indices:
+                style = blocks[j].style
+                width, current = style.layout(self.device)
+                blocks[j] = replace(
+                    blocks[j],
+                    style=style.resized(
+                        self.device, percent or width, position or current
+                    ),
+                )
+            self.update(replace(self.draft, blocks=tuple(blocks)))
+
+        ui.label(t("Selection width", "Ширина выделенных блоков")).classes(
+            "ok-muted text-sm"
+        )
+        with ui.element("div").classes("size-presets"):
+            for percent in (25, 33, 50, 75, 100):
+                ui.button(
+                    f"{percent}%", on_click=lambda p=percent: arrange(percent=p)
+                ).props("flat dense no-caps")
+        with ui.row().classes("gap-1"):
+            for pos, label in (
+                ("left", t("Align left", "Слева")),
+                ("center", t("Center blocks", "По центру")),
+                ("right", t("Align right", "Справа")),
+            ):
+                ui.button(label, on_click=lambda p=pos: arrange(position=p)).props(
+                    "outline no-caps"
+                )
+        before = [j for j in siblings if j < indices[0]]
+        after = [j for j in siblings if j > indices[-1]]
+        with ui.row().classes("gap-1"):
+            ui.button(
+                t("Move selection up", "Выше"),
+                on_click=lambda: self.move_group(before[-1], parent),
+            ).props("flat no-caps").set_enabled(bool(before))
+            ui.button(
+                t("Move selection down", "Ниже"),
+                on_click=lambda: self.move_group(after[0] + 1, parent),
+            ).props("flat no-caps").set_enabled(bool(after))
+        ui.button(
+            t("Deselect all", "Снять выделение"), on_click=lambda: self.select("")
+        ).props("flat no-caps")
+
     def drop(self, event: events.GenericEventArguments) -> None:
         args = event.args
         if (
@@ -307,6 +420,9 @@ class Canvas:
             if inside and dest.kind == "container":
                 parent = dest.uid
                 at = len(ids)
+        if mode == "move" and value in self.group:
+            self.move_group(at, parent, target)
+            return
         if parent and (
             value == "container"
             if mode == "tool"
@@ -351,8 +467,21 @@ class Canvas:
         block.style.decorate(frame, self.device)
         frame.props(f'tabindex="0" data-uid="{uid}"')
         frame.on(
+            "mousedown",
+            lambda: self.toggle(uid),
+            js_handler="""e=>{
+          if(!e.shiftKey || e.button!==0 || e.target.closest('.nk-block')!==e.currentTarget ||
+             e.target.closest('.wide-preview,button,a,input,textarea,select,[role=slider],.q-field,.canvas-grab'))return;
+          e.preventDefault();e.stopPropagation();emit()
+        }""",
+        )
+        frame.on(
             "focus",
-            lambda: self.select(uid) if self.selected != uid else None,
+            lambda: (
+                self.select(uid)
+                if self.selected != uid and uid not in self.group
+                else None
+            ),
             js_handler="e=>{if(!e.target.closest('.wide-preview'))emit()}",
         )
         ui.element("div").classes("canvas-grab").props(
@@ -418,17 +547,28 @@ class Canvas:
                 self.frames[self.selected], self.device
             )
         self.selected = uid
+        if uid not in self.group:
+            self.group.clear()
+        chosen = self.group or {uid}
         self.pending_size = None
         self.pending_style = pending
         for key, frame in self.frames.items():
             frame.classes(
-                remove="is-selected", add="is-selected" if key == uid else None
+                remove="is-selected grouped",
+                add=("is-selected grouped" if self.group else "is-selected")
+                if key in chosen
+                else None,
+            )
+        for key, picker in self.pickers.items():
+            active = key in chosen
+            picker.props(
+                f"aria-pressed={str(active).lower()} icon={'check_box' if active else 'check_box_outline_blank'}"
             )
         i = self.index()
         for row in self.outline:
             row.classes(
                 remove="is-selected",
-                add="is-selected" if row.props.get("data-block") == uid else None,
+                add="is-selected" if row.props.get("data-block") in chosen else None,
             )
         self.inspector.clear()
         with self.inspector:
@@ -440,6 +580,9 @@ class Canvas:
                         "Выберите блок на холсте или перетащите на него компонент.",
                     )
                 ).classes("ok-muted text-sm")
+                return
+            if self.group:
+                self.group_properties(i)
                 return
             block = self.draft.blocks[i]
             style = pending or block.style

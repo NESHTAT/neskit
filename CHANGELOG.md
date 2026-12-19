@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a51 · Multi-selection
+
+- Select sibling blocks with Shift-click or the layout list. Drag or move them together without changing their relative order or links.
+- Apply width and alignment to the selection for the active device. Each operation is a single undo step.
+
 ## 0.1.0a50 · Device layouts
 
 - Customize block width and position in phone and tablet previews or inherit the desktop layout.
