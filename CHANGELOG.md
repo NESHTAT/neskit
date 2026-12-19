@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.0a49 · Quick sizing
+
+- Preview five common widths and switch back to automatic height in Properties.
+- Keep pending style edits when resizing on the canvas. Apply or discard the changes together.
+
+## 0.1.0a48 · Canvas sizing
+
+- Resize minimum height with a bottom handle or the inspector. See dimensions while dragging and cancel with Escape.
+- Preserve minimum height in Python and `neskit/26` drafts. Older styles retain their generated source.
+
 ## 0.1.0a47 · Pottery workshop
 
 - Try a bilingual calculator on the documentation site and download its editable draft or Python app.

@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from .revisions import History, Revision
 
 LIMIT = 24
-VERSION = 25
+VERSION = 26
 FORMAT = f"neskit/{VERSION}"
 TABLES = ("table", "sqlite", "api")
 PAGE_LIMIT = 8
@@ -1398,6 +1398,10 @@ def restore(raw: str) -> Draft:
             if not isinstance(items, list) or len(items) > LIMIT:
                 raise ValueError
             if not all(isinstance(item, dict) for item in items):
+                raise ValueError
+            if version < 26 and any(
+                "min_height" in item.get("style", {}) for item in items
+            ):
                 raise ValueError
             if version < 25 and any(
                 "steps" in item or "message" in item for item in items
