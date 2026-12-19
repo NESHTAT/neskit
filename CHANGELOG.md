@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a55 · Canvas guides
+
+- Enable optional resize guides with 5% width and 8 px height steps. Hold Alt to bypass snapping.
+- Drop components into gaps using the nearest block edge as the insertion point.
+
 ## 0.1.0a54 · Container layout
 
 - Preview and export grid gaps, card padding and phone/tablet column counts.

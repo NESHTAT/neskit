@@ -505,6 +505,17 @@ out of order. In **Properties**, choose a shared width or align the blocks
 for the active device. Each change takes one **Undo**. Press **Esc** or
 choose **Deselect all** to finish. Selection itself is not exported.
 
+## Snap to the grid { #snap }
+
+Turn on **Snap** above the canvas. Drag the side handle to see guides
+at five percentage point intervals, or the bottom handle to adjust minimum
+height in 8 px steps. Hold **Alt** (**Option** on Mac) while dragging for
+fine adjustments. Press **Esc** to cancel. Snapping starts off. Only the
+resulting size is exported.
+
+To insert a component between two blocks, drag it into the gap and release
+when the blue line marks the desired position.
+
 ## Group blocks in a container { #grouping }
 
 In the pottery workshop, select both sliders and the formula in **Layout**.
