@@ -983,6 +983,62 @@ def test_size_presets_and_pending_resize(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_editor_layers(page):
+    page.set_viewport_size({"width": 1500, "height": 1200})
+    page.goto(page.url + "builder?example=workshop")
+    page.set_default_timeout(7000)
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    def export():
+        with page.expect_download() as downloaded:
+            click("Download app.py")
+        return downloaded.value.path().read_text()
+
+    original = export()
+    page.get_by_text("Layers", exact=True).click()
+    page.get_by_label("Layer name 1", exact=True).fill("Hero")
+    row = page.locator('.builder-line[data-block="title"]')
+    title = page.locator('.builder-preview [data-uid="title"]')
+    expect(row).to_contain_text("Hero")
+    expect(title).to_contain_text("Pottery workshop")
+    click("Hide layer 1")
+    expect(title).to_be_hidden()
+    click("Full width")
+    expect(title).to_be_visible()
+    click("Show editor")
+    expect(title).to_be_hidden()
+    click("Lock layer 1")
+    row.get_by_role("button", name="Remove", exact=True).click()
+    expect(
+        page.get_by_text("Unlock the layer in Layers first.", exact=True)
+    ).to_be_visible()
+    assert export() == original
+    click("Hide layer 1")
+    expect(title).to_be_visible()
+    title.click()
+    expect(title.locator(".canvas-resize")).to_be_hidden()
+    click("Lock layer 1")
+    expect(title.locator(".canvas-resize")).to_be_visible()
+    row.get_by_role("button", name="Move down", exact=True).click()
+    expect(page.locator(".builder-line").nth(1)).to_contain_text("Hero")
+    page.get_by_label("Layer name 2", exact=True).fill("")
+    expect(row).to_contain_text("Pottery workshop")
+    click("Select block 1")
+    click("Group in container")
+    card = page.locator(".builder-preview .canvas-container")
+    expect(card.locator(".nk-block")).to_have_count(2)
+    click("Lock layer 1")
+    expect(card.locator(".nk-block.layer-locked")).to_have_count(2)
+    row.get_by_role("button", name="Remove", exact=True).click()
+    expect(
+        page.get_by_text("Unlock the layer in Layers first.", exact=True).first
+    ).to_be_visible()
+    expect(card.locator(".nk-block")).to_have_count(2)
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_canvas_snap_and_gap(page):
     page.set_viewport_size({"width": 1500, "height": 1200})
     page.goto(page.url + "builder?example=workshop")
