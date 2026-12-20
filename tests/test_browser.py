@@ -316,6 +316,67 @@ def test_api_builder(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_builder_theme_designer(page):
+    page.set_default_timeout(8000)
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(page.url + "builder?example=workshop")
+    preview = page.locator(".builder-preview")
+    dialog = page.get_by_role("dialog")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    preview.get_by_role("slider").first.press("ArrowRight")
+    expect(preview).to_contain_text("Clay portions: 27")
+    click("Design theme")
+    dialog.get_by_label("Surface", exact=True).fill("#efe8df")
+    expect(preview).to_have_css("background-color", "rgb(239, 232, 223)")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(preview).to_have_css("background-color", "rgb(255, 255, 255)")
+    click("Design theme")
+    accent = dialog.get_by_label("Accent", exact=True)
+    accent.fill("oops")
+    expect(dialog.get_by_role("button", name="Apply theme")).to_be_disabled()
+    accent.fill("#ffffff")
+    expect(dialog).to_contain_text("Below 4.5:1")
+    accent.fill("#164832")
+    dialog.get_by_label("Radius", exact=True).fill("9")
+    dialog.get_by_label("Gap", exact=True).fill("12")
+    dialog.get_by_role("combobox", name="Font").click()
+    page.get_by_role("option", name="Serif", exact=True).click()
+    expect(preview).to_have_css("border-radius", "9px")
+    expect(preview).to_have_css("gap", "12px")
+    expect(preview).to_have_css("font-family", "Georgia, serif")
+    click("Apply theme")
+    expect(dialog).to_be_hidden()
+    expect(preview).to_contain_text("Clay portions: 27")
+    click("Undo")
+    expect(preview).to_have_css("border-radius", "20px")
+    click("Redo")
+    expect(preview).to_have_css("border-radius", "9px")
+    with page.expect_download() as downloaded:
+        click("Save draft")
+    assert (
+        json.loads(downloaded.value.path().read_bytes())["custom_theme"]["primary"]
+        == "#164832"
+    )
+    with page.expect_download() as source:
+        click("Download app.py")
+    assert "primary='#164832'" in source.value.path().read_text()
+    page.set_viewport_size({"width": 375, "height": 812})
+    click("Edit custom theme")
+    expect(dialog.get_by_label("Accent", exact=True)).to_have_value("#164832")
+    assert dialog.locator(".theme-designer").evaluate(
+        "el => el.scrollWidth <= el.clientWidth"
+    )
+    click("Reset to preset")
+    click("Apply theme")
+    expect(dialog).to_be_hidden()
+    expect(preview).to_have_css("border-radius", "20px")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_field_event_editor(page):
     page.set_default_timeout(8000)
     page.goto(page.url + "builder?example=blank")
@@ -1023,7 +1084,10 @@ def test_group_container(page):
         page.get_by_role("button", name=name, exact=True).click()
 
     for i in (4, 2, 3):
-        click(f"Select block {i}")
+        picker = page.get_by_role("button", name=f"Select block {i}", exact=True)
+        picker.click()
+        expect(picker).to_have_attribute("aria-pressed", "true")
+    expect(preview.locator(".grouped")).to_have_count(3)
     click("Group in container")
     card = preview.locator(".canvas-container")
     expect(card.locator(".nk-block")).to_have_count(3)
@@ -1544,7 +1608,10 @@ def test_canvas_design(page):
     page.emulate_media(reduced_motion="no-preference")
     expect(boxes.first).to_have_css("background-color", "rgb(234, 240, 255)")
     expect(boxes.first.get_by_role("heading")).to_have_css("font-size", "34px")
-    handle = boxes.first.locator(".canvas-resize").bounding_box()
+    grip = boxes.first.locator(".canvas-resize")
+    grip.scroll_into_view_if_needed()
+    expect(grip).to_be_in_viewport()
+    handle = grip.bounding_box()
     x, y = handle["x"] + 4, handle["y"] + 7
     page.mouse.move(x, y)
     page.mouse.down()

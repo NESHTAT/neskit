@@ -112,11 +112,16 @@ def main():
                 expect(dialog).to_have_count(0)
                 page.get_by_role("combobox", name="Columns").click()
                 page.get_by_role("option", name="2", exact=True).click()
+                preview = page.locator(".builder-preview")
+                expect(preview.locator(".ok-grid")).to_be_visible()
                 page.get_by_role("combobox", name="Theme").click()
                 page.get_by_role("option", name="Ocean").click()
-                page.locator(".builder-preview").get_by_role(
-                    "heading", name="Release planner"
-                ).click()
+                # Both settings replace the canvas nodes. Select the new heading.
+                expect(preview).to_have_css("border-radius", "24px")
+                preview.get_by_role("heading", name="Release planner").click()
+                expect(page.locator(".builder-inspect")).to_contain_text(
+                    "Release planner"
+                )
                 page.get_by_label("Text color", exact=True).fill("#2443B7")
                 page.get_by_label("Text size (px)", exact=True).fill("34")
                 page.get_by_role("button", name="Apply style").click()

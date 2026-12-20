@@ -34,7 +34,7 @@ Containers cannot contain other containers.
 **Duplicate** copies the entire group and reconnects internal actions and
 charts to the new blocks. It copies layout, not stored records. Removing
 a container keeps its children on the page. Exported Python uses `nk.card`
-and `nk.grid`. Drafts saved in `neskit/31` require a63 or later. Older drafts still open.
+and `nk.grid`. Drafts saved in `neskit/32` require a64 or later. Older drafts still open.
 
 ```python
 with nk.card("Weekly plan", responsive=True):
@@ -804,6 +804,24 @@ Links survive reordering. Removing a source restores the chart's fixed values.
 **Columns** lays out one to three blocks per row, collapsing to one on small
 screens. **Theme** applies Monochrome, Ocean, Paper or Ink to both the preview
 and exported app. The editor accepts earlier single-column drafts.
+
+## Theme designer
+
+In **Page settings**, choose a **Theme** and click **Design theme**. The canvas
+and sample update as you edit. Try **Serif**, accent `#8b442a`, surface
+`#fffaf2`, radius `14` and gap `18`. Block-specific colors still take priority.
+
+Choose light, dark or system mode, font and density. Set the maximum width
+(320–1600 px), radius (0–40 px) and gap (4–48 px). Use the color pickers
+or enter `#RRGGBB`. Clear the background, surface or text color to follow
+the mode. The contrast hints compare white button text with the accent and
+body text with the surface. System mode reports the lower of the two ratios.
+
+**Apply theme** changes all pages in one undo step. Save the project or
+download the draft to keep the theme. **Cancel** or Escape discards the
+preview. To remove overrides, choose **Edit custom theme → Reset to preset**
+and apply, or select a different preset. Python export uses `nk.Theme(...)`;
+the draft keeps the starting preset and optional `custom_theme` values.
 
 ## Build a release planner
 

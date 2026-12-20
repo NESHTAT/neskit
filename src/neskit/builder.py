@@ -23,14 +23,14 @@ from .dataset import Dataset, Report, Sum, aggregate
 from .formats import DataIssue, check_columns
 from .i18n import t
 from .records_table import RecordsTable, check_sum, fields, schema_editor
-from .studio import PRESETS
+from .studio import PRESETS, theme_dialog
 
 if TYPE_CHECKING:
     from .components import Library
     from .revisions import History, Revision
 
 LIMIT = 24
-VERSION = 31
+VERSION = 32
 FORMAT = f"neskit/{VERSION}"
 TABLES = ("table", "sqlite", "api")
 PAGE_LIMIT = 8
@@ -723,6 +723,11 @@ class Draft:
     pages: tuple[Page, ...] = ()
     home: str = "Home"
     language: str = "en"
+    custom_theme: nk.Theme | None = None
+
+    def base_theme(self) -> nk.Theme:
+        grid = any(p.columns > 1 and p.blocks for p in self.screens())
+        return replace(PRESETS[self.theme], width=1120 if grid else 760)
 
     def screens(self) -> tuple[Page, ...]:
         return (Page(self.home, "/", self.blocks, self.columns), *self.pages)
@@ -793,7 +798,13 @@ class Draft:
 
     def screen(self, index: int) -> "Draft":
         page = self.screens()[index]
-        return Draft(page.blocks, page.columns, self.theme, language=self.language)
+        return Draft(
+            page.blocks,
+            page.columns,
+            self.theme,
+            language=self.language,
+            custom_theme=self.custom_theme,
+        )
 
     def with_screen(self, index: int, content: "Draft") -> "Draft":
         if not index:
@@ -802,12 +813,18 @@ class Draft:
                 blocks=content.blocks,
                 columns=content.columns,
                 theme=content.theme,
+                custom_theme=content.custom_theme,
             )
         pages = list(self.pages)
         pages[index - 1] = replace(
             pages[index - 1], blocks=content.blocks, columns=content.columns
         )
-        return replace(self, pages=tuple(pages), theme=content.theme)
+        return replace(
+            self,
+            pages=tuple(pages),
+            theme=content.theme,
+            custom_theme=content.custom_theme,
+        )
 
     def __post_init__(self) -> None:
         if self.language not in ("en", "ru"):
@@ -842,6 +859,10 @@ class Draft:
             type(self.columns) is not int
             or not 1 <= self.columns <= 3
             or self.theme not in PRESETS
+            or (
+                self.custom_theme is not None
+                and not isinstance(self.custom_theme, nk.Theme)
+            )
         ):
             raise ValueError("Invalid layout or theme")
         if len(self.blocks) > LIMIT:
@@ -1545,7 +1566,6 @@ def python_source(draft: Draft) -> str:
     title = next(
         (b.label for b in draft.blocks if b.kind in ("title", "pixel_banner")), "My app"
     )
-    grid = any(p.columns > 1 and p.blocks for p in screens)
     imports = ""
     if any(b.message or b.else_message for p in screens for b in p.blocks):
         imports += "\nfrom nicegui import ui"
@@ -1578,7 +1598,7 @@ def python_source(draft: Draft) -> str:
             f"{decorator}\ndef {name}():\n{_page_body(draft.screen(i), links)}"
         )
     body = "\n\n\n".join(routes)
-    theme = replace(PRESETS[draft.theme], width=1120 if grid else 760)
+    theme = draft.custom_theme or draft.base_theme()
     language = ', language="ru"' if draft.language == "ru" else ""
     return f"""import neskit as nk{imports}
 
@@ -1647,6 +1667,11 @@ def serialize(draft: Draft) -> str:
             "language": draft.language,
             "columns": draft.columns,
             "theme": draft.theme,
+            **(
+                {"custom_theme": asdict(draft.custom_theme)}
+                if draft.custom_theme
+                else {}
+            ),
             "blocks": _items(draft),
             "home": draft.home,
             "pages": [
@@ -1795,6 +1820,11 @@ def restore(raw: str) -> Draft:
             or (pages and version < 6)
         ):
             raise ValueError
+        custom = None
+        if "custom_theme" in data:
+            if version < 32 or not isinstance(data["custom_theme"], dict):
+                raise ValueError
+            custom = nk.Theme(**data["custom_theme"])
         project = Draft(
             decode(items),
             data.get("columns", 1),
@@ -1805,6 +1835,7 @@ def restore(raw: str) -> Draft:
             ),
             data.get("home", "Home"),
             data.get("language", "en") if version >= 13 else "en",
+            custom,
         )
         project.links()
         return project
@@ -3693,10 +3724,40 @@ def builder(
 
                 def settings() -> None:
                     if not changing:
-                        update(replace(draft, columns=columns.value, theme=theme.value))
+                        update(
+                            replace(
+                                draft,
+                                columns=columns.value,
+                                theme=theme.value,
+                                custom_theme=draft.custom_theme
+                                if theme.value == draft.theme
+                                else None,
+                            )
+                        )
 
                 columns.on_value_change(settings)
                 theme.on_value_change(settings)
+
+            def edit_theme() -> None:
+                with dialog_host:
+                    theme_dialog(
+                        project.base_theme(),
+                        project.custom_theme,
+                        paint_theme,
+                        lambda value: change(
+                            replace(project, custom_theme=value), active
+                        ),
+                    )
+
+            designer = (
+                ui.button(
+                    t("Design theme", "Настроить тему"),
+                    icon="palette",
+                    on_click=edit_theme,
+                )
+                .props("outline no-caps")
+                .classes("w-full")
+            )
 
             def change_language() -> None:
                 if not changing and language.value != project.language:
@@ -3843,6 +3904,32 @@ def builder(
             ).classes("w-full bg-white") as source_panel:
                 code = ui.code(language="python").classes("w-full")
 
+    def paint_theme(value: nk.Theme | None) -> None:
+        preset = value or project.base_theme()
+        preview.classes(
+            remove="nk-light nk-dark nk-system custom-theme",
+            add=f"nk-{preset.mode}" + (" custom-theme" if value else ""),
+        )
+        preview.style(replace=preset._tokens() + preset._overrides())
+        for element in preview.descendants():
+            if isinstance(
+                element,
+                (
+                    ui.input,
+                    ui.select,
+                    ui.checkbox,
+                    ui.switch,
+                    ui.slider,
+                    ui.table,
+                    ui.upload,
+                    ui.linear_progress,
+                ),
+            ):
+                if preset.mode == "dark":
+                    element.props("dark")
+                else:
+                    element.props(remove="dark")
+
     def refresh() -> None:
         nonlocal changing, datasets
         if guided and not any(b.uid == "heading" and b.kind == "title" for b in blocks):
@@ -3855,9 +3942,11 @@ def builder(
             theme.set_value(draft.theme)
         finally:
             changing = False
-        preset = PRESETS[draft.theme]
-        preview.classes(remove="nk-light nk-dark", add=f"nk-{preset.mode}")
-        preview.style(replace=preset._tokens() + preset._overrides())
+        designer.set_text(
+            t("Edit custom theme", "Изменить свою тему")
+            if project.custom_theme
+            else t("Design theme", "Настроить тему")
+        )
         back.set_enabled(bool(undo))
         forward.set_enabled(bool(redo))
         count.set_text(f"{t('Layout', 'Макет')} · {len(blocks)}/{LIMIT}")
@@ -3903,22 +3992,7 @@ def builder(
         canvas.sync_layers()
         canvas.filter_layers(layer_search.value or "")
         canvas.select(canvas.selected)
-        if preset.mode == "dark":
-            for element in preview.descendants():
-                if isinstance(
-                    element,
-                    (
-                        ui.input,
-                        ui.select,
-                        ui.checkbox,
-                        ui.switch,
-                        ui.slider,
-                        ui.table,
-                        ui.upload,
-                        ui.linear_progress,
-                    ),
-                ):
-                    element.props("dark")
+        paint_theme(project.custom_theme)
         code.set_content(python_source(project))
         if revision:
             layer_status()
