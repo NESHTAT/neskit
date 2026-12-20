@@ -17,7 +17,7 @@ from neskit.builder import (
     restore,
     serialize,
 )
-from neskit.components import Library, MissingBlock, component
+from neskit.components import Library, MissingBlock, component, read_component
 from neskit.layouts import order_insights, workshop
 from neskit.workspace import Workspace
 
@@ -166,6 +166,14 @@ def test_linked_chart_moves_and_legacy_drafts():
     assert moved.reorder(1, None).blocks[0].source == 0
     with pytest.raises(ValueError):
         Draft((Block("chart", "Plan", "A:20", source=1),))
+
+
+def test_component_import_boundaries():
+    for draft in (Draft(()), order_insights()):
+        with pytest.raises(ValueError, match="single-page"):
+            read_component(serialize(draft))
+    with pytest.raises(ValueError, match="32 KiB"):
+        read_component(serialize(workshop()) + " " * 32768)
 
 
 def test_component_library(tmp_path):

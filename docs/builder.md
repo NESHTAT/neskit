@@ -523,6 +523,23 @@ Components store applied settings and initial values, not live preview inputs.
 The Workspace root stores up to 48 components in `.neskit-components.json`.
 Project archives exclude the shared library.
 
+## Share components { #share-components }
+
+Each card in **My components** shows the first three blocks, the total
+count and categories. Search by component name, block label or type.
+Filter by **Logic** to find formulas and action buttons. A component can
+match several categories.
+
+1. Choose **Download component** on a card and share the JSON file.
+2. In another Workspace, open **My components → Import JSON**. Select
+   the file, check the block count and choose a name.
+3. Click **Add to library**, then **Insert** on the new card. If the name
+   is taken, change it without uploading the file again.
+
+A non-empty, single-page Neskit `draft.json` up to 32 KiB works too.
+Review labels, initial values, styles and bindings before sharing.
+Import adds an entry to the library without replacing the open project.
+
 ## Layers { #layers }
 
 Expand **Layers** above Properties. Give a block a short name to find it

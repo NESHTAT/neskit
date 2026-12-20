@@ -990,6 +990,67 @@ def test_size_presets_and_pending_resize(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_component_exchange(page):
+    page.set_viewport_size({"width": 1440, "height": 1080})
+    page.goto(page.url + "builder?example=workshop")
+    page.set_default_timeout(7000)
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    for i in (2, 3, 4):
+        click(f"Select block {i}")
+    click("My components")
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Component name", exact=True).fill("Clay kit")
+    click("Save selection")
+    tile = dialog.locator(".component-tile")
+    expect(tile).to_contain_text("Participants")
+    search = dialog.get_by_label("Search saved components")
+    search.fill("unknown")
+    expect(tile).to_be_hidden()
+    search.fill("PARTICIPANTS")
+    expect(tile).to_be_visible()
+    for option in ("Data", "Logic"):
+        dialog.get_by_role("combobox", name="Category").click()
+        page.get_by_role("option", name=option, exact=True).click()
+        expect(page.get_by_role("option")).to_have_count(0)
+        if option == "Data":
+            expect(tile).to_be_hidden()
+    with page.expect_download() as downloaded:
+        click("Download component")
+    file = downloaded.value
+    expect(dialog.get_by_text("Import JSON", exact=True)).to_be_visible()
+    dialog.get_by_text("Import JSON", exact=True).click()
+    upload = dialog.locator(".component-upload input[type=file]")
+    upload.set_input_files(
+        {"name": "bad.json", "mimeType": "application/json", "buffer": b'{"blocks":[]}'}
+    )
+    expect(dialog.get_by_role("alert")).to_contain_text("single-page")
+    upload.set_input_files(
+        {
+            "name": file.suggested_filename,
+            "mimeType": "application/json",
+            "buffer": file.path().read_bytes(),
+        }
+    )
+    imported = dialog.get_by_label("Import as", exact=True)
+    expect(imported).to_have_value("Clay-kit")
+    imported.fill("Clay kit")
+    click("Add to library")
+    expect(dialog.get_by_role("alert")).to_contain_text("already in use")
+    imported.fill("Imported")
+    click("Add to library")
+    expect(tile).to_have_count(2)
+    tile.filter(has_text="Imported").get_by_role("button", name="Insert").click()
+    expect(dialog).to_be_hidden()
+    preview = page.locator(".builder-preview")
+    preview.get_by_role("slider").nth(2).press("ArrowRight")
+    expect(preview.locator(".nk-block").last).to_contain_text("27")
+    expect(preview.locator('[data-uid="total"]')).to_contain_text("24")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_component_library(page):
     page.set_viewport_size({"width": 1500, "height": 1200})
     url = page.url + "builder?example="
