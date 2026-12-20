@@ -2703,9 +2703,18 @@ def test_reconnect(page):
 def test_stream(page):
     field = page.get_by_label("Message")
     field.fill("Cancel this")
+    # Cancel inside the browser as soon as the short demo stream starts.
+    # A Playwright round trip can outlast all three chunks on a busy runner.
+    page.get_by_role("button", name="Stop").evaluate("""stop => {
+        const observer = new MutationObserver(() => {
+            const status = document.querySelector('[role="status"]');
+            if (stop.disabled || status?.textContent !== 'Streaming…') return;
+            observer.disconnect();
+            stop.click();
+        });
+        observer.observe(document.body, {subtree:true, attributes:true, childList:true, characterData:true});
+    }""")
     field.press("Enter")
-    expect(page.get_by_text("Streaming…")).to_be_visible()
-    page.get_by_role("button", name="Stop").click()
     expect(page.get_by_text("Stopped")).to_be_visible()
     field.fill("Hello Neskit")
     page.get_by_role("log").evaluate("""el => {
