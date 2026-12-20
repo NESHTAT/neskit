@@ -785,6 +785,51 @@ def test_data_manager_remote_fields(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_import_records(page):
+    page.set_default_timeout(10000)
+    page.goto(page.url + "builder?example=blank")
+    manager = page.locator(".data-manager")
+    dialog = page.locator(".record-import")
+
+    def click(name, scope=page):
+        scope.get_by_role("button", name=name, exact=True).click()
+
+    click("SQLite table")
+    click("Add block")
+    click("Create project")
+    page.get_by_label("Project name").fill("ImportDemo")
+    click("Save project")
+    page.wait_for_url("**/#projects", wait_until="domcontentloaded", timeout=15000)
+    click("Edit project")
+    page.wait_for_url("**/builder?project=ImportDemo", wait_until="domcontentloaded")
+    click("Data manager")
+    click("Open records", manager)
+    expect(manager).to_contain_text("0 records")
+    page.set_viewport_size({"width": 375, "height": 812})
+    click("Import CSV / Excel", manager)
+    dialog.locator("input[type=file]").set_input_files(
+        {
+            "name": "file.csv",
+            "mimeType": "text/csv",
+            "buffer": b"Customer,Region,Units,Count\nDemo One,West,1,3\nDemo Two,East,wrong,4",
+        }
+    )
+    expect(dialog).to_contain_text("Row 3")
+    submit = dialog.get_by_role("button", name="Append records")
+    expect(submit).to_be_disabled()
+    dialog.get_by_role("combobox", name="Units", exact=False).click()
+    page.get_by_role("option", name="Count", exact=True).click()
+    expect(dialog.locator(".import-sample")).to_contain_text("Demo Two")
+    expect(manager).to_contain_text("0 records")
+    assert dialog.evaluate("el=>el.scrollWidth<=el.clientWidth")
+    submit.click()
+    expect(dialog).to_be_hidden()
+    expect(manager).to_contain_text("2 records")
+    expect(manager.get_by_role("cell", name="4", exact=True)).to_be_visible()
+    expect(page.locator(".builder-preview")).to_contain_text("0 records")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_data_manager(page, tmp_path):
     page.set_default_timeout(10000)
     page.goto(page.url + "builder?example=blank")

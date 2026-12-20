@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "neskit"
-version = "0.1.0a66"
+version = "0.1.0a67"
 description = "Neskit — local Python dashboards, interactive tools and AI applications"
 readme = "README.md"
 keywords = ["dashboard", "python", "interactive", "nicegui"]

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a67 · Import SQLite records
+
+- Map CSV and Excel columns to standalone table fields in Data manager.
+- Check every row, preview the first five and append the batch in one transaction.
+
 ## 0.1.0a66 · Data manager
 
 - Browse SQLite tables across pages, create a table on the active page and edit its fields.

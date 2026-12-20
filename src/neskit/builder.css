@@ -63,6 +63,11 @@
 .builder-preview.custom-theme {width:min(100%,var(--ok-width));box-shadow:0 0 0 9px var(--ok-bg)}
 .theme-overlay .q-dialog__backdrop {background:transparent}
 .q-dialog .data-manager {width:920px;max-width:95vw;overflow-wrap:anywhere;gap:14px}
+.q-dialog .record-import {width:620px;max-width:95vw;overflow-wrap:anywhere;gap:12px}
+.record-import :is(.q-field,.q-uploader,.nicegui-column) {max-width:100%;min-width:0}
+.import-scroll {width:100%;overflow-x:auto}
+.import-sample {width:100%;border-collapse:collapse;text-align:left}
+.import-sample :is(th,td) {min-width:100px;padding:8px;border-bottom:1px solid var(--ok-border)}
 .data-manager :is(.q-table__container,.q-field,.nicegui-column) {max-width:100%;min-width:0}
 .data-table-cards {width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}
 .data-table-card {min-width:0;padding:16px;border:1px solid var(--ok-border);border-radius:12px}
