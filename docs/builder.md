@@ -34,7 +34,7 @@ Containers cannot contain other containers.
 **Duplicate** copies the entire group and reconnects internal actions and
 charts to the new blocks. It copies layout, not stored records. Removing
 a container keeps its children on the page. Exported Python uses `nk.card`
-and `nk.grid`. Drafts saved in `neskit/28` require a54 or later.
+and `nk.grid`. Drafts saved in `neskit/29` require a61 or later. Older drafts still open.
 
 ```python
 with nk.card("Weekly plan", responsive=True):
@@ -81,6 +81,21 @@ A visibility button and a condition cannot control the same target.
 
 Export uses `State.subscribe` to apply the initial value and subsequent
 changes. Visibility is a display rule, not validation or access control.
+
+## Conditional actions
+
+1. Add a **Text input** named `Name` and a **Text** block saying `Booking confirmed`.
+2. Add an **Action button**. Under **If**, choose `Name — filled`. Under **Then**,
+   select **Show block**, target the confirmation and enable **Start with target hidden**.
+3. Under **Else**, click **Add else step**, choose **Hide block** and target
+   the same confirmation. Enter `Please enter your name` as the **Else message**.
+4. Click the button with an empty field, then with a name. Clear it and click
+   again to hide the previous confirmation. Spaces alone count as empty.
+
+The button checks one field, switch or checkbox on the same page once per
+click. Only the matching branch runs. **Else** accepts up to four steps and
+an optional message. Leave it empty to do nothing. Selecting **Always** and
+applying removes the condition and fallback. Navigation is unconditional.
 
 ## Button events
 

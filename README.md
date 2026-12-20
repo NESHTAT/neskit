@@ -13,12 +13,12 @@ Arrange components, connect buttons and preview changes in your browser.
 Export a readable Python file or start with code using `import neskit as nk`.
 Apps run locally without a Node.js server or an AI account.
 
-**Предварительная версия 0.1.0a60.** Собирайте веб-приложения на холсте
+**Предварительная версия 0.1.0a61.** Собирайте веб-приложения на холсте
 или пишите их на Python. [Как запустить первое приложение](docs/ru.md).
 
 [![Neskit Builder with a conditional project form](docs/screens/builder-rules.png)](https://neskit.neshtat.ru/builder/)
 
-**Source preview · 0.1.0a60.** For trusted local use. The API can change.
+**Source preview · 0.1.0a61.** For trusted local use. The API can change.
 Install from source; this is not a qualified Public Alpha or a PyPI release.
 
 ## Try the visual builder
@@ -118,6 +118,9 @@ or use a configured model. Test the proposal before you add it to a page.
 Try **API sales** to refresh a table and linked chart from two offline
 snapshots or a [server-configured JSON endpoint](docs/builder.md#api-table).
 
+Use [If, Then and Else](docs/builder.md#conditional-actions) to show a confirmation
+when a name is filled in or prompt for a missing name.
+
 Try **Sales actions** in Builder to connect buttons to a numeric control
 and recalculate a chart. [Action walkthrough](docs/builder.md#actions)
 
@@ -214,7 +217,7 @@ uv pip install -e '.[test,docs,data,xlsx]' --group dev
 uv build
 .venv/bin/python tests/check_dist.py
 uv venv --python 3.12 .venv-wheel
-uv pip install --python .venv-wheel/bin/python dist/neskit-0.1.0a60-py3-none-any.whl
+uv pip install --python .venv-wheel/bin/python dist/neskit-0.1.0a61-py3-none-any.whl
 uv pip check --python .venv-wheel/bin/python
 .venv-wheel/bin/python -I benchmarks/inventory.py
 .venv/bin/python tests/wheel_smoke.py

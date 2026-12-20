@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a61 · Conditional button actions
+
+- Choose a text input, checkbox or switch and run one of two action sequences on click.
+- Keep both branches in exported Python, copied components and `neskit/29` drafts. Earlier drafts still open.
+
 ## 0.1.0a60 · Button event editor
 
 - Preview the click sequence as you edit a button, including targets, amounts and the final message.

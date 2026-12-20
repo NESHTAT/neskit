@@ -360,8 +360,12 @@ class Canvas:
                 if (b.binding or b.kind == "action")
                 and b.source == i + 1
                 or b.condition_uid == self.draft.blocks[i].uid
+                or b.guard_uid == self.draft.blocks[i].uid
                 or self.draft.blocks[i].uid in b.text_refs
-                or any(step.target == self.draft.blocks[i].uid for step in b.steps)
+                or any(
+                    step.target == self.draft.blocks[i].uid
+                    for step in (*b.steps, *b.else_steps)
+                )
             ),
             None,
         )

@@ -5,7 +5,7 @@ import zipfile
 import pytest
 
 from neskit import revisions
-from neskit.builder import Block, Draft, python_source, serialize
+from neskit.builder import FORMAT, Block, Draft, python_source, serialize
 from neskit.revisions import Changed, History, bundle
 from neskit.workspace import Workspace
 
@@ -49,7 +49,7 @@ def test_migration_retains_original(tmp_path, version):
     migrated = history.open()
     assert history.get(1).raw == original
     assert history.open() == migrated and migrated.number == 2
-    assert json.loads(migrated.raw)["format"] == "neskit/28"
+    assert json.loads(migrated.raw)["format"] == FORMAT
     with pytest.raises(Changed, match="app.py"):
         history.save(migrated, design("New"))
     assert (folder / "app.py").read_text() == "# manual\n"

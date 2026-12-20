@@ -4,7 +4,7 @@ import json
 import pytest
 
 from neskit import analytics, backup, cart
-from neskit.builder import python_source, restore, serialize
+from neskit.builder import FORMAT, python_source, restore, serialize
 from neskit.layouts import profit_desk
 from neskit.records_table import RecordsTable
 from neskit.storage import Conflict
@@ -15,7 +15,7 @@ def test_profit_snapshot(tmp_path):
     draft = restore(serialize(profit_desk()))
     assert "cost='Cost'" in python_source(draft)
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/28", "neskit/17"))
+        restore(serialize(draft).replace(FORMAT, "neskit/17"))
     links = draft.links()
     workspace = Workspace(tmp_path)
     workspace.create_draft("demo", draft)

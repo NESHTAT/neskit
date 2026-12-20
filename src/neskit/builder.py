@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from .revisions import History, Revision
 
 LIMIT = 24
-VERSION = 28
+VERSION = 29
 FORMAT = f"neskit/{VERSION}"
 TABLES = ("table", "sqlite", "api")
 PAGE_LIMIT = 8
@@ -140,14 +140,16 @@ def _step_editor(
     visual: dict[int, str],
     numeric: dict[int, str],
     existing: "Block | None",
-    primary: tuple[ui.select, ui.select, ui.input],
+    primary: tuple[ui.select, ui.select, ui.input] | None,
 ) -> Callable[[], tuple[tuple[Step, ...], str]]:
     choices = {k: v for k, v in options.items() if k != "page"}
     rows: list[_ActionRow] = []
     with ui.column().classes("event-flow w-full gap-1"):
-        ui.label(t("Click sequence", "Порядок действий при нажатии")).classes(
-            "text-weight-medium"
-        )
+        ui.label(
+            t("Click sequence", "Порядок действий при нажатии")
+            if primary
+            else t("Else", "Иначе")
+        ).classes("text-weight-medium")
         summary = (
             ui.label().classes("w-full whitespace-pre-line").props('aria-live="polite"')
         )
@@ -162,16 +164,17 @@ def _step_editor(
         return f"{options[op.value]}{amount} · {visual.get(target.value, '')}"
 
     def refresh() -> None:
-        lines = [f"1. {describe(*primary)}"]
-        for i, item in enumerate(rows, 2):
+        lines = [f"1. {describe(*primary)}"] if primary else []
+        for index, item in enumerate(rows):
+            i = index + (2 if primary else 1)
             item.title.set_text(f"{t('Step', 'Шаг')} {i}")
-            item.up.set_enabled(i > 2)
-            item.down.set_enabled(i <= len(rows))
+            item.up.set_enabled(index > 0)
+            item.down.set_enabled(index + 1 < len(rows))
             item.duplicate.set_enabled(len(rows) < 4)
             lines.append(f"{i}. {describe(item.op, item.target, item.number)}")
         if notice.value.strip():
             lines.append(f"{t('Message', 'Сообщение')}: {notice.value.strip()}")
-        summary.set_text("\n".join(lines))
+        summary.set_text("\n".join(lines) or t("Do nothing", "Ничего не делать"))
         add.set_enabled(len(rows) < 4 and bool(choices))
 
     def append(mode: str, initial: int | None, amount: str, position: int) -> None:
@@ -261,23 +264,29 @@ def _step_editor(
             refresh()
 
     add = ui.button(
-        t("Add step", "Добавить шаг"),
+        t("Add step", "Добавить шаг")
+        if primary
+        else t("Add else step", "Добавить шаг иначе"),
         icon="add",
         on_click=lambda: append(next(iter(choices)), None, "1", len(rows)),
     ).props("flat no-caps")
     notice = (
         ui.input(
-            t("Message after actions", "Сообщение после действий"),
-            value=existing.message if existing else "",
+            t("Message after actions", "Сообщение после действий")
+            if primary
+            else t("Else message", "Сообщение иначе"),
+            value=(existing.message if primary else existing.else_message)
+            if existing
+            else "",
         )
         .props("outlined maxlength=160")
         .classes("w-full")
     )
-    for widget in (*primary, notice):
+    for widget in (*(primary or ()), notice):
         widget.on_value_change(refresh)
     if existing:
         positions = {b.uid: i for i, b in enumerate(blocks, 1)}
-        for step in existing.steps:
+        for step in existing.steps if primary else existing.else_steps:
             mode, _, amount = step.value.partition(":")
             append(mode, positions[step.target], amount or "1", len(rows))
     refresh()
@@ -316,6 +325,13 @@ class Block:
     text_refs: tuple[str, ...] = ()
     steps: tuple[Step, ...] = ()
     message: str = ""
+    guard: str = ""
+    else_steps: tuple[Step, ...] = ()
+    else_message: str = ""
+
+    @property
+    def guard_uid(self) -> str:
+        return self.guard.partition(":")[2]
 
     @property
     def condition_uid(self) -> str:
@@ -424,14 +440,24 @@ class Block:
         elif self.text_refs:
             _check_slots(self.label, len(self.text_refs))
         if (
-            not isinstance(self.steps, tuple)
-            or len(self.steps) > 4
-            or not all(isinstance(s, Step) for s in self.steps)
-            or not isinstance(self.message, str)
-            or len(self.message) > 160
-            or not self.message.isprintable()
+            not isinstance(self.guard, str)
             or (
-                (self.steps or self.message)
+                self.guard
+                and not re.fullmatch(r"(on|off):[a-zA-Z0-9_-]{1,40}", self.guard)
+            )
+            or ((self.else_steps or self.else_message) and not self.guard)
+            or any(
+                not isinstance(steps, tuple)
+                or len(steps) > 4
+                or not all(isinstance(s, Step) for s in steps)
+                for steps in (self.steps, self.else_steps)
+            )
+            or any(
+                not isinstance(msg, str) or len(msg) > 160 or not msg.isprintable()
+                for msg in (self.message, self.else_message)
+            )
+            or (
+                (self.steps or self.message or self.guard)
                 and (self.kind != "action" or self.destination)
             )
         ):
@@ -525,20 +551,15 @@ class Block:
         operation, _, amount = self.value.partition(":")
         return operation, int(amount) if amount.isdecimal() else 0
 
-    def sequence(self, positions: dict[str, int]) -> list["Block"]:
-        return [
-            self,
-            *(
-                replace(
-                    self,
-                    source=positions[s.target],
-                    value=s.value,
-                    steps=(),
-                    message="",
-                )
-                for s in self.steps
-            ),
-        ]
+    def sequence(
+        self, positions: dict[str, int], *, otherwise: bool = False
+    ) -> list["Block"]:
+        actions = [] if otherwise else [self]
+        for step in self.else_steps if otherwise else self.steps:
+            actions.append(
+                Block("action", self.label, step.value, source=positions[step.target])
+            )
+        return actions
 
     def change(self, target: nk.State[int], target_kind: str) -> None:
         operation, amount = self.action()
@@ -812,7 +833,14 @@ class Draft:
         containers = {b.uid for b in self.blocks if b.kind == "container"}
         by_id = {b.uid: b for b in self.blocks}
         for b in self.blocks:
-            for step in b.steps:
+            if b.guard and (
+                b.guard_uid not in by_id
+                or by_id[b.guard_uid].kind not in CONDITION_INPUTS
+            ):
+                raise ValueError(
+                    "Choose a switch, checkbox or text input on this page."
+                )
+            for step in (*b.steps, *b.else_steps):
                 target = by_id.get(step.target)
                 if not target or target.uid == b.uid:
                     raise ValueError("Choose a different target block.")
@@ -918,7 +946,7 @@ class Draft:
         visible: dict[int, bool] = {}
         positions = {b.uid: i for i, b in enumerate(self.blocks, 1)}
         for b in self.blocks:
-            for step in b.steps:
+            for step in (*b.steps, *b.else_steps):
                 if step.value in VISIBILITY:
                     visible.setdefault(positions[step.target], True)
             if b.kind == "action" and b.value in VISUAL_ACTIONS:
@@ -958,6 +986,12 @@ class Draft:
                 steps=tuple(
                     replace(s, target=ids.get(s.target, s.target)) for s in b.steps
                 ),
+                else_steps=tuple(
+                    replace(s, target=ids.get(s.target, s.target)) for s in b.else_steps
+                ),
+                guard=b.guard.partition(":")[0] + ":" + ids[b.guard_uid]
+                if b.guard_uid in ids
+                else b.guard,
                 text_refs=tuple(ids.get(uid, uid) for uid in b.text_refs),
                 when=b.when.partition(":")[0] + ":" + ids[b.condition_uid]
                 if b.condition_uid in ids
@@ -1146,12 +1180,15 @@ class Draft:
                     decorate(index, frame)
                     return
                 if block.kind == "action":
-                    actions = block.sequence(
-                        {b.uid: j for j, b in enumerate(self.blocks, 1)}
-                    )
+                    positions = {b.uid: j for j, b in enumerate(self.blocks, 1)}
+                    actions = block.sequence(positions)
+                    fallback = block.sequence(positions, otherwise=True)
 
                     def switch() -> None:
-                        for action in actions:
+                        matched = not block.guard or _active(
+                            inputs[block.guard_uid].get()
+                        ) == block.guard.startswith("on:")
+                        for action in actions if matched else fallback:
                             if action.value in VISUAL_ACTIONS:
                                 target = frames[action.source]
                                 operation, _ = action.action()
@@ -1165,8 +1202,9 @@ class Draft:
                                     controls[action.source],
                                     self.blocks[action.source - 1].kind,
                                 )
-                        if block.message:
-                            ui.notify(block.message)
+                        message = block.message if matched else block.else_message
+                        if message:
+                            ui.notify(message)
 
                     nk.button(block.label, switch)
                     decorate(index, frame)
@@ -1241,12 +1279,15 @@ class Draft:
         return current
 
 
+def _active(value: str | bool) -> bool:
+    return bool(value.strip()) if isinstance(value, str) else value
+
+
 def _bind_visibility(
     control: nk.State[str] | nk.State[bool], frame: ui.column, positive: bool
 ) -> None:
     def refresh(value: str | bool) -> None:
-        active = bool(value.strip()) if isinstance(value, str) else value
-        frame.set_visibility(active == positive)
+        frame.set_visibility(_active(value) == positive)
 
     control.subscribe(refresh)
 
@@ -1304,6 +1345,7 @@ def _page_body(draft: Draft, links: dict[str, tuple[Page, Block]]) -> str:
         lines.append(f"with nk.grid({draft.columns}):")
     visible = draft.visibility_targets()
     referenced = {v.condition_uid for v in blocks if v.when}
+    referenced.update(b.guard_uid for b in blocks if b.guard)
     referenced.update(uid for b in blocks for uid in b.text_refs)
     inputs = {
         b.uid: i
@@ -1341,14 +1383,33 @@ def _page_body(draft: Draft, links: dict[str, tuple[Page, Block]]) -> str:
                 lines.append(f"{indent}    pass")
             return
         target_kind = blocks[block.source - 1].kind if block.source else ""
-        if block.steps or block.message:
+        if block.steps or block.message or block.guard:
             lines.append(f"{indent}def click_{i}():")
-            for action in block.sequence({b.uid: j for j, b in enumerate(blocks, 1)}):
-                lines.append(
-                    f"{indent}    {action.statement(blocks[action.source - 1].kind)}"
-                )
-            if block.message:
-                lines.append(f"{indent}    ui.notify({block.message!r})")
+            positions = {b.uid: j for j, b in enumerate(blocks, 1)}
+            body = indent + "    "
+            if block.guard:
+                control = inputs[block.guard_uid]
+                expr = f"input_{control}.get()"
+                if blocks[control - 1].kind == "text_input":
+                    expr += ".strip()"
+                if block.guard.startswith("off:"):
+                    expr = "not " + expr
+                lines.append(f"{body}if {expr}:")
+                body += "    "
+            for otherwise, message in (
+                (False, block.message),
+                (True, block.else_message),
+            ):
+                if otherwise:
+                    if not block.else_steps and not message:
+                        break
+                    lines.append(f"{indent}    else:")
+                for action in block.sequence(positions, otherwise=otherwise):
+                    lines.append(
+                        f"{body}{action.statement(blocks[action.source - 1].kind)}"
+                    )
+                if message:
+                    lines.append(f"{body}ui.notify({message!r})")
             lines.append(f"{indent}nk.button({block.label!r}, click_{i})")
         elif block.text_refs:
             lines.extend(
@@ -1410,7 +1471,7 @@ def python_source(draft: Draft) -> str:
     )
     grid = any(p.columns > 1 and p.blocks for p in screens)
     imports = ""
-    if any(b.message for p in screens for b in p.blocks):
+    if any(b.message or b.else_message for p in screens for b in p.blocks):
         imports += "\nfrom nicegui import ui"
     if any(b.kind == "sqlite" for p in screens for b in p.blocks):
         imports += (
@@ -1424,7 +1485,7 @@ def python_source(draft: Draft) -> str:
         b.when
         or b.style != BlockStyle()
         or (b.kind == "action" and b.value in VISUAL_ACTIONS)
-        or any(step.value in VISIBILITY for step in b.steps)
+        or any(step.value in VISIBILITY for step in (*b.steps, *b.else_steps))
         for p in screens
         for b in p.blocks
     ):
@@ -1461,6 +1522,9 @@ def _items(draft: Draft) -> list[dict]:
     default_style = BlockStyle()
     for block in draft.blocks:
         item = asdict(block)
+        for key in ("guard", "else_steps", "else_message"):
+            if not item[key]:
+                item.pop(key)
         if not block.steps:
             item.pop("steps")
         if not block.message:
@@ -1538,6 +1602,11 @@ def restore(raw: str) -> Draft:
                 raise ValueError
             if not all(isinstance(item, dict) for item in items):
                 raise ValueError
+            if version < 29 and any(
+                {"guard", "else_steps", "else_message"}.intersection(item)
+                for item in items
+            ):
+                raise ValueError
             if version < 28 and any(
                 set(CARD_KEYS).intersection(item.get("style", {})) for item in items
             ):
@@ -1609,10 +1678,12 @@ def restore(raw: str) -> Draft:
                 return tuple(Block(**item) for item in items)
             positions = {item["uid"]: i for i, item in enumerate(items, 1)}
             for item in items:
-                if "steps" in item:
-                    if not isinstance(item["steps"], list) or len(item["steps"]) > 4:
+                for key in ("steps", "else_steps"):
+                    if key not in item:
+                        continue
+                    if not isinstance(item[key], list) or len(item[key]) > 4:
                         raise ValueError
-                    item["steps"] = tuple(Step(**s) for s in item["steps"])
+                    item[key] = tuple(Step(**s) for s in item[key])
                 if "text_refs" in item:
                     if not isinstance(item["text_refs"], list):
                         raise ValueError
@@ -2198,6 +2269,8 @@ def builder(
             destination: ui.select | None = None
             initially_hidden: ui.checkbox | None = None
             read_steps: Callable[[], tuple[tuple[Step, ...], str]] | None = None
+            read_else: Callable[[], tuple[tuple[Step, ...], str]] | None = None
+            guard_field: ui.select | None = None
             link: ui.select | None = None
             schema = schema_editor(value) if kind == "sqlite" else None
             parent_choice = None
@@ -2322,6 +2395,22 @@ def builder(
                 if index is None and not targets:
                     op = "toggle" if visual_targets else "page"
                     caption.set_value(options[op])
+                guards = condition_options(index)
+                existing = blocks[index] if index is not None else None
+                if len(guards) > 1:
+                    guard_field = (
+                        ui.select(
+                            guards,
+                            label=t("If", "Если"),
+                            value=existing.guard if existing else "",
+                        )
+                        .props("outlined")
+                        .classes("w-full")
+                    )
+                    then_label = ui.label(t("Then", "Тогда")).classes(
+                        "text-weight-medium"
+                    )
+                    then_label.bind_visibility_from(guard_field, "value", backward=bool)
                 operation = (
                     ui.select(options, label=t("On click", "При нажатии"), value=op)
                     .props("outlined")
@@ -2376,6 +2465,16 @@ def builder(
                         blocks[index] if index is not None else None,
                         (operation, link, field),
                     )
+                    if guard_field:
+                        with ui.column().classes(
+                            "w-full gap-2 event-else"
+                        ) as fallback_panel:
+                            read_else = _step_editor(
+                                blocks, options, visual_targets, targets, existing, None
+                            )
+                        fallback_panel.bind_visibility_from(
+                            guard_field, "value", backward=bool
+                        )
 
                 def configure_action() -> None:
                     assert (
@@ -2386,6 +2485,10 @@ def builder(
                         and initially_hidden
                     )
                     mode = operation.value
+                    if guard_field:
+                        guard_field.set_visibility(mode != "page")
+                        if mode == "page":
+                            guard_field.set_value("")
                     sequence_panel.set_visibility(mode != "page")
                     current = visual_targets if mode in VISIBILITY else targets
                     if mode != "page":
@@ -2738,6 +2841,14 @@ def builder(
                         if read_steps and operation and operation.value != "page"
                         else ((), "")
                     )
+                    guard = (
+                        guard_field.value
+                        if guard_field and operation and operation.value != "page"
+                        else ""
+                    )
+                    fallback_steps, fallback_message = (
+                        read_else() if guard and read_else else ((), "")
+                    )
                     item = Block(
                         kind,
                         text,
@@ -2765,6 +2876,9 @@ def builder(
                         refs,
                         steps,
                         notice,
+                        guard,
+                        fallback_steps,
+                        fallback_message,
                     )
                     i = len(blocks) if index is None else index
                     new = replace(draft, blocks=(*blocks[:i], item, *blocks[i + 1 :]))
@@ -2878,6 +2992,10 @@ def builder(
                     t("Show when", "Показывать, когда")
                     + ": "
                     + condition_options(i)[item.when]
+                )
+            if item.guard:
+                ui.icon("call_split").tooltip(
+                    t("If", "Если") + ": " + condition_options(i)[item.guard]
                 )
             if item.steps or item.message:
                 ui.icon("playlist_play").tooltip(

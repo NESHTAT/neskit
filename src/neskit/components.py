@@ -62,7 +62,12 @@ def component(draft: Draft, selected: set[str]) -> Draft:
         b = draft.blocks[i]
         if b.destination or b.linked_uid or b.parent_uid or b.catalog_uid:
             raise ValueError("Choose blocks without links to other pages.")
-        refs = {*b.text_refs, b.condition_uid, *(s.target for s in b.steps)}
+        refs = {
+            *b.text_refs,
+            b.condition_uid,
+            b.guard_uid,
+            *(s.target for s in (*b.steps, *b.else_steps)),
+        }
         if b.source:
             refs.add(draft.blocks[b.source - 1].uid)
         for target in draft.blocks:
