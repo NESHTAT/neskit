@@ -21,6 +21,7 @@ from neskit.components import Library, MissingBlock, component, read_component
 from neskit.conditions import Rule
 from neskit.layouts import order_insights, workshop
 from neskit.theme import Theme
+from neskit.theme_library import ThemeLibrary, read_theme
 from neskit.workspace import Workspace
 
 
@@ -320,6 +321,45 @@ def test_min_height_round_trip():
     for invalid in (-1, 1201, True):
         with pytest.raises(ValueError):
             BlockStyle(min_height=invalid)
+
+
+def test_theme_library_snapshots(tmp_path):
+    library = ThemeLibrary(tmp_path)
+    original = Theme(font="mono", primary="#246688", width=1120)
+    library.add(" Океан ", original)
+    with pytest.raises(ValueError, match="already"):
+        library.add("ОКЕАН", Theme())
+    saved = ThemeLibrary(tmp_path).entries()["Океан"]
+    assert saved == original == read_theme(saved.to_json().encode("utf-8-sig"))
+    assert read_theme(b'{"gap": 8}') == Theme(gap=8)
+    library.remove("Океан", saved)
+    library.add("Океан", Theme())
+    with pytest.raises(ValueError, match="changed"):
+        library.remove("Океан", saved)
+    for i in range(47):
+        library.add(str(i), original)
+    with pytest.raises(ValueError, match="full"):
+        library.add("Overflow", original)
+    assert len(library.entries()) == 48
+    library.path.write_text("invalid")
+    with pytest.raises(ValueError, match="Invalid theme library"):
+        library.add("Overwrite", original)
+    assert library.path.read_text() == "invalid"
+
+
+def test_theme_import_boundaries():
+    for raw in (
+        b"{}",
+        b"[]",
+        b'{"blocks":[]}',
+        b'{"gap":9,"gap":10}',
+        b'{"primary":"red"}',
+        b'{"radius":true}',
+        b'{"width":720}' + b" " * 4096,
+        bytes([255]),
+    ):
+        with pytest.raises(ValueError):
+            read_theme(raw)
 
 
 def test_project_theme_across_pages():

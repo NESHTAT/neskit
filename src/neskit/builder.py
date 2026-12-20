@@ -28,6 +28,7 @@ from .studio import PRESETS, theme_dialog
 if TYPE_CHECKING:
     from .components import Library
     from .revisions import History, Revision
+    from .theme_library import ThemeLibrary
 
 LIMIT = 24
 VERSION = 32
@@ -1959,6 +1960,7 @@ def builder(
     *,
     project_history: "History | None" = None,
     library: "Library | None" = None,
+    themes: "ThemeLibrary | None" = None,
     revision: "Revision | None" = None,
 ) -> None:
     from .layouts import LAYOUTS, local_example
@@ -3738,26 +3740,42 @@ def builder(
                 columns.on_value_change(settings)
                 theme.on_value_change(settings)
 
+            def apply_theme(value: nk.Theme | None) -> bool:
+                return change(replace(project, custom_theme=value), active)
+
             def edit_theme() -> None:
                 with dialog_host:
                     theme_dialog(
                         project.base_theme(),
                         project.custom_theme,
                         paint_theme,
-                        lambda value: change(
-                            replace(project, custom_theme=value), active
-                        ),
+                        apply_theme,
                     )
 
-            designer = (
-                ui.button(
-                    t("Design theme", "Настроить тему"),
-                    icon="palette",
-                    on_click=edit_theme,
+            with ui.row().classes("theme-buttons w-full gap-2"):
+                designer = (
+                    ui.button(
+                        t("Design theme", "Настроить тему"),
+                        icon="palette",
+                        on_click=edit_theme,
+                    )
+                    .props("outline no-caps")
+                    .classes("grow")
                 )
-                .props("outline no-caps")
-                .classes("w-full")
-            )
+                if themes is not None:
+                    from .theme_library import theme_gallery
+
+                    def open_themes() -> None:
+                        with dialog_host:
+                            theme_gallery(
+                                themes,
+                                project.custom_theme or project.base_theme(),
+                                apply_theme,
+                            )
+
+                    ui.button(t("My themes", "Мои темы"), on_click=open_themes).props(
+                        "outline no-caps"
+                    ).classes("grow")
 
             def change_language() -> None:
                 if not changing and language.value != project.language:

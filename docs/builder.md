@@ -823,6 +823,24 @@ preview. To remove overrides, choose **Edit custom theme → Reset to preset**
 and apply, or select a different preset. Python export uses `nk.Theme(...)`;
 the draft keeps the starting preset and optional `custom_theme` values.
 
+## My themes
+
+1. In Workspace, open a project in Builder. Apply your design, then choose
+   **My themes** under **Page settings**. Enter a name such as `Clay` and
+   click **Save current theme**.
+2. Open another project in the same Workspace. Use **Search themes** to
+   find the card. **Apply theme** copies the settings to all pages. You can
+   undo the change in one step. Save the project to keep it.
+3. Use **Download theme** to share a single JSON file. In another Workspace
+   choose **Import theme JSON**, select the file, check the preview and
+   **Import as** name, then click **Add to library**. Applying it is separate.
+
+The gallery accepts non-empty Neskit theme JSON up to 4 KiB, including
+Studio downloads. Names are unique ignoring case and can contain 1–48
+printable characters. Each Workspace stores up to 48 themes in
+`.neskit-themes.json` at its root. **Remove theme** deletes only the saved
+copy. Projects retain their own settings in `draft.json` and `app.py`.
+
 ## Build a release planner
 
 1. In **Layout**, select **Release planner**, change the heading and click **Apply**.

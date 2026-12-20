@@ -1,4 +1,4 @@
-# Python API · 0.1.0a64
+# Python API · 0.1.0a65
 
 `app.navigate(path)` opens a registered page in the current tab. Use
 `nk.button("Next", lambda: app.navigate("/plan"))` with an `@app.page("/plan")`
