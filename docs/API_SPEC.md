@@ -1,4 +1,4 @@
-# Python API · 0.1.0a62
+# Python API · 0.1.0a63
 
 `app.navigate(path)` opens a registered page in the current tab. Use
 `nk.button("Next", lambda: app.navigate("/plan"))` with an `@app.page("/plan")`
@@ -26,6 +26,10 @@ multi-page navigation. Registered routes remain directly accessible.
   `set(value: T) -> None`, `update(fn: Callable[[T], T]) -> None`, `reset()`,
   `subscribe(fn, *, immediate=True) -> Callable[[], None]` (synchronous
   notification with the value; returned callable unsubscribes).
+  `on_change(fn: Callable[[], None]) -> Callable[[], None]` calls a synchronous
+  action without arguments only after a different value is set. It skips the
+  initial value and compares subsequent values using `!=`. Read the new value
+  with `get()`. The returned function unsubscribes. Use immutable values.
   Replace mutable values instead of changing them in place. Every `set` notifies.
 * `session_state(key: str, default: T) -> State[T]` keeps a named cell in
   server memory across pages, reloads and tabs with the same browser cookie.

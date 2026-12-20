@@ -361,6 +361,7 @@ class Canvas:
                 and b.source == i + 1
                 or b.condition_uid == self.draft.blocks[i].uid
                 or self.draft.blocks[i].uid in b.guard_refs
+                or b.change_uid == self.draft.blocks[i].uid
                 or self.draft.blocks[i].uid in b.text_refs
                 or any(
                     step.target == self.draft.blocks[i].uid

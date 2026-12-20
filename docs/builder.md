@@ -34,7 +34,7 @@ Containers cannot contain other containers.
 **Duplicate** copies the entire group and reconnects internal actions and
 charts to the new blocks. It copies layout, not stored records. Removing
 a container keeps its children on the page. Exported Python uses `nk.card`
-and `nk.grid`. Drafts saved in `neskit/30` require a62 or later. Older drafts still open.
+and `nk.grid`. Drafts saved in `neskit/31` require a63 or later. Older drafts still open.
 
 ```python
 with nk.card("Weekly plan", responsive=True):
@@ -113,6 +113,30 @@ Compare against another numeric field or a whole number from 0 to 999999999.
 Text inputs and dropdowns support exact `==` and `!=` comparisons with another
 text field, dropdown or a constant of up to 160 characters. Case and spaces
 matter. Only the filled/empty checks ignore surrounding whitespace.
+
+## Field events { #field-events }
+
+To check a name as someone types, edit the button from
+[Conditional actions](#conditional-actions). Under **Also run on change**
+choose `Name`. Clear the **Else message** to keep the feedback inline.
+Typing a name now shows the confirmation. Clearing it hides the confirmation.
+The button still works. Choose **Click only** to disable automatic actions.
+
+Each button can watch one text field, date, dropdown, checkbox, switch,
+slider, progress bar, counter or animated metric on its page. Each distinct
+value, including each text edit or a change made by another action, runs the
+same conditions and steps as a click. Opening the page does not run them.
+Navigation remains click-only. Builder rejects cycles in either branch
+and chains that could cause more than 128 automatic runs per field change.
+
+The exported Python uses `State.on_change()`:
+
+```python
+name = nk.text_input("Name")
+status = nk.State("Enter a name")
+nk.text(status)
+detach = name.on_change(lambda: status.set("Ready" if name.get().strip() else "Enter a name"))
+```
 
 ## Button events
 

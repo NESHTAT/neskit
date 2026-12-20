@@ -316,6 +316,57 @@ def test_api_builder(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_field_event_editor(page):
+    page.set_default_timeout(8000)
+    page.goto(page.url + "builder?example=blank")
+    dialog = page.get_by_role("dialog")
+    preview = page.locator(".builder-preview")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    def watch(option):
+        dialog.get_by_role("combobox", name="Also run on change").click()
+        page.get_by_role("option", name=option, exact=True).click()
+        expect(page.get_by_role("option")).to_have_count(0)
+
+    for kind in ("Checkbox", "Counter"):
+        click(kind)
+        click("Add block")
+        expect(dialog).to_be_hidden()
+    click("Action button")
+    dialog.get_by_label("Label", exact=True).fill("Track")
+    watch("2 · Reviews")
+    click("Add block")
+    expect(dialog).to_contain_text("Field changes cannot trigger a loop.")
+    watch("1 · Ready for review")
+    click("Add block")
+    expect(dialog).to_be_hidden()
+    expect(preview).to_contain_text("Reviews: 0")
+    check = preview.get_by_text("Ready for review", exact=True)
+    check.click()
+    expect(preview).to_contain_text("Reviews: 10")
+    check.click()
+    expect(preview).to_contain_text("Reviews: 20")
+    preview.get_by_role("button", name="Track").click()
+    expect(preview).to_contain_text("Reviews: 30")
+    page.locator(".builder-line").last.locator(".edit-block").click()
+    expect(dialog).to_contain_text("1 · Ready for review")
+    watch("Click only")
+    click("Apply")
+    expect(dialog).to_be_hidden()
+    check.click()
+    preview.get_by_role("button", name="Track").click()
+    expect(preview).to_contain_text("Reviews: 10")
+    with page.expect_download() as downloaded:
+        click("Save draft")
+    assert (
+        "change_uid"
+        not in json.loads(downloaded.value.path().read_bytes())["blocks"][-1]
+    )
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_compound_button(page):
     page.set_default_timeout(8000)
     page.set_viewport_size({"width": 375, "height": 812})

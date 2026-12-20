@@ -321,6 +321,52 @@ def test_min_height_round_trip():
             BlockStyle(min_height=invalid)
 
 
+def test_field_events_and_cycles():
+    a = Block("slider", "A", "1", uid="a")
+    b = Block("counter", "B", "0", uid="b")
+    c = Block("counter", "C", "0", uid="c")
+    first = Block("action", "Count", "add:1", source=2, change_uid="a")
+    second = Block("action", "Copy", "add:1", source=3, change_uid="b")
+    draft = Draft((a, b, c, first, second))
+    assert restore(serialize(draft)) == draft
+    with pytest.raises(ValueError):
+        restore(serialize(draft).replace(FORMAT, "neskit/30"))
+    with pytest.raises(MissingBlock):
+        component(draft, {b.uid, first.uid})
+    copies = draft.copies([0, 1, 3])
+    assert copies[2].change_uid == copies[0].uid
+    code = python_source(draft.reorder(3, 0))
+    compile(code, "app.py", "exec")
+    assert code.index("value_2 = nk.slider") < code.index("value_2.on_change(click_1)")
+    for bad in (
+        Block("action", "Self", "reset", source=1, change_uid="a"),
+        Block("action", "Back", "reset", source=1, change_uid="c"),
+        Block(
+            "action",
+            "Extra",
+            "show",
+            source=1,
+            change_uid="c",
+            steps=(Step("a", "add:1"),),
+        ),
+        Block(
+            "action",
+            "Fallback",
+            "hide",
+            source=1,
+            change_uid="c",
+            guard="on:ready",
+            else_steps=(Step("a", "reset"),),
+        ),
+    ):
+        with pytest.raises(ValueError, match="loop"):
+            Draft((*draft.blocks, Block("checkbox", "Ready", "On", uid="ready"), bad))
+    with pytest.raises(ValueError, match="watch"):
+        Draft((a, Block("action", "Bad", "add:1", source=1, change_uid="missing")))
+    with pytest.raises(ValueError):
+        Block("action", "Navigate", "page:/home", change_uid="a")
+
+
 def test_compound_conditions():
     fields = (
         Block("slider", "Places", "10", uid="places"),
