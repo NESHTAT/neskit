@@ -122,6 +122,24 @@ class Collection:
 
         return await asyncio.to_thread(self._run, query)
 
+    async def _append_batch(self, rows: list[dict[str, Cell]]) -> None:
+        """Insert a validated standalone table import in one transaction."""
+        batch = records(rows)
+        if not 1 <= len(batch) <= 500 or self.name.startswith("ref:"):
+            raise ValueError("Invalid import batch")
+
+        def write(db: sqlite3.Connection) -> None:
+            db.execute("BEGIN IMMEDIATE")
+            db.executemany(
+                "INSERT INTO neskit_records(bucket,id,revision,payload) VALUES(?,?,1,?)",
+                (
+                    (self.name, uuid4().hex, json.dumps(row, ensure_ascii=False))
+                    for row in batch
+                ),
+            )
+
+        await asyncio.to_thread(self._run, write)
+
     async def save(
         self,
         data: Mapping[str, Cell],

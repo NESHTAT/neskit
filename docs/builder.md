@@ -500,6 +500,24 @@ The manager writes directly to the project's `app.sqlite3`. Layout undo
 does not undo record changes. Canvas test rows stay separate. Project ZIP
 contains the design and code; use a stopped project's backup to include data.
 
+## Import records
+
+In a saved Workspace project, choose **Data manager → Open records → Import
+CSV / Excel** on an independent SQLite table. For tables with a parent or
+stock tracking, use the record forms instead.
+
+1. Select a UTF-8 comma-separated CSV or a single-sheet `.xlsx` without
+   formulas. Excel requires the `neskit[xlsx]` extra. Use a header with
+   1–32 unique names, 1–500 data rows and at most 512,000 bytes.
+2. Match each field to a distinct column. Matching names are selected
+   automatically; extra columns are ignored. Use `YYYY-MM-DD` dates, a
+   decimal point and `yes`/`no`, `true`/`false` or `1`/`0` for booleans.
+3. Check the first five rows. All rows must pass validation. Errors show
+   the row number (header is row 1), field and expected type. Cancel and
+   reopen to choose a corrected file.
+4. **Append records** adds every row in one transaction. Importing the
+   same file again adds duplicates. Existing records are never replaced.
+
 ## SQLite records { #sqlite }
 
 ![Order book with three test records and a linked chart](screens/builder-orders.png)

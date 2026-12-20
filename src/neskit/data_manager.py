@@ -7,6 +7,7 @@ from nicegui import ui
 
 from .builder import Block, Draft
 from .i18n import t
+from .record_import import import_dialog
 from .records_table import TYPES, RecordsTable, fields
 from .revisions import History, Revision
 
@@ -57,9 +58,24 @@ def data_manager(
         listing.set_visibility(False)
         records.set_visibility(True)
         with records:
-            ui.button(t("All tables", "Все таблицы"), on_click=back).props(
-                "outline no-caps"
-            )
+
+            def check_import() -> None:
+                database(history, revision)
+
+            def refresh() -> None:
+                back()
+                show_records(page, block)
+
+            with ui.row().classes("gap-2"):
+                ui.button(t("All tables", "Все таблицы"), on_click=back).props(
+                    "outline no-caps"
+                )
+                if not table.stock and not table.parent:
+                    ui.button(
+                        t("Import CSV / Excel", "Импорт CSV / Excel"),
+                        icon="upload_file",
+                        on_click=lambda: import_dialog(table, check_import, refresh),
+                    ).props("outline no-caps")
             ui.label(
                 t(
                     "Project data · Changes are saved immediately in app.sqlite3. Layout undo does not affect records.",
