@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a59 · Component gallery
+
+- Browse saved components as cards, search block labels and types, and filter by category.
+- Share individual components as JSON and import single-page layouts under a new name.
+
 ## 0.1.0a58 · My components
 
 - Save self-contained selections and cards in a shared local Workspace library.
