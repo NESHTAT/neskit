@@ -20,6 +20,7 @@ from neskit.builder import (
 from neskit.components import Library, MissingBlock, component, read_component
 from neskit.conditions import Rule
 from neskit.layouts import order_insights, workshop
+from neskit.theme import Theme
 from neskit.workspace import Workspace
 
 
@@ -319,6 +320,27 @@ def test_min_height_round_trip():
     for invalid in (-1, 1201, True):
         with pytest.raises(ValueError):
             BlockStyle(min_height=invalid)
+
+
+def test_project_theme_across_pages():
+    project = Draft((), pages=(Page("Notes", "/notes", (Block("text", "Hello"),), 2),))
+    assert project.base_theme().width == 1120
+    tokens = Theme(primary="#154733", font="serif", width=980, radius=7, gap=16)
+    edited = project.with_screen(
+        1, Draft(project.pages[0].blocks, 2, custom_theme=tokens)
+    )
+    raw = serialize(edited)
+    restored = restore(raw)
+    assert restored.screen(0).custom_theme == restored.screen(1).custom_theme == tokens
+    assert f"theme=nk.{tokens!r}" in python_source(restored)
+    assert restore(serialize(project).replace(FORMAT, "neskit/31")) == project
+    for bad in (
+        raw.replace(FORMAT, "neskit/31"),
+        raw.replace("#154733", "red;display:none"),
+        raw.replace('"gap": 16', '"gap": false'),
+    ):
+        with pytest.raises(ValueError):
+            restore(bad)
 
 
 def test_field_events_and_cycles():

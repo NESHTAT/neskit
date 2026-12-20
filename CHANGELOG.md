@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a64 · Builder theme designer
+
+- Preview project colors, typography, spacing, corners and width on the canvas. Check text and button contrast before applying.
+- Apply one theme across pages, undo changes and export `nk.Theme` in Python. Save `neskit/32` drafts and open older projects.
+
 ## 0.1.0a63 · Field change events
 
 - Run a button's actions automatically when a field changes, with the same conditions and fallback as a manual click.

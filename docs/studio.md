@@ -1,7 +1,8 @@
 # Theme studio and controls
 
 Select [App builder](builder.md) in Studio to arrange controls into an app
-and export Python. The theme editor and app builder have separate drafts.
+and export Python. Studio and Builder have separate drafts. To style a project
+directly, use [Design theme](builder.md#theme-designer) in Builder.
 
 ## Customize a component
 
