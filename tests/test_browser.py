@@ -366,6 +366,7 @@ def test_event_editor_order(page):
     expect(preview).to_contain_text("Reviews: 5")
 
 
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_action_sequence(page):
     page.set_default_timeout(8000)
     page.goto(page.url + "builder?example=blank")
