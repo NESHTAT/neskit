@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a65 · My themes
+
+- Save up to 48 theme snapshots per Workspace, search the gallery and apply a copy across project pages.
+- Download individual themes as JSON and preview validated imports from another Workspace or Studio.
+
 ## 0.1.0a64 · Builder theme designer
 
 - Preview project colors, typography, spacing, corners and width on the canvas. Check text and button contrast before applying.

@@ -316,6 +316,69 @@ def test_api_builder(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_my_themes(page):
+    root = page.url
+    page.set_default_timeout(8000)
+    page.goto(root + "builder?example=workshop")
+    dialog = page.get_by_role("dialog")
+    preview = page.locator(".builder-preview")
+    tiles = dialog.locator(".theme-tile")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    click("Design theme")
+    dialog.get_by_label("Surface", exact=True).fill("#ffeddd")
+    click("Apply theme")
+    expect(dialog).to_be_hidden()
+    click("My themes")
+    dialog.get_by_label("Theme name").fill("Clay")
+    click("Save current theme")
+    expect(tiles).to_have_count(1)
+    with page.expect_download() as downloaded:
+        click("Download theme")
+    file = downloaded.value
+    raw = file.path().read_bytes()
+    assert json.loads(raw)["surface"] == "#ffeddd"
+    page.goto(root + "builder?example=blank")
+    page.set_viewport_size({"width": 375, "height": 812})
+    click("My themes")
+    expect(tiles).to_contain_text("Clay")
+    dialog.get_by_text("Import theme JSON", exact=True).click()
+    upload = dialog.locator(".theme-upload input[type=file]")
+    upload.set_input_files(
+        {"name": "bad.json", "mimeType": "application/json", "buffer": b'{"blocks":[]}'}
+    )
+    expect(dialog.get_by_role("alert")).to_contain_text("4 KiB")
+    upload.set_input_files(
+        {"name": file.suggested_filename, "mimeType": "application/json", "buffer": raw}
+    )
+    imported = dialog.get_by_label("Import as", exact=True)
+    expect(imported).to_have_value("Clay")
+    click("Add to library")
+    expect(dialog.get_by_role("alert")).to_contain_text("already in use")
+    imported.fill("Sand")
+    click("Add to library")
+    expect(tiles).to_have_count(2)
+    dialog.get_by_label("Search themes").fill("SAND")
+    expect(dialog.locator(".theme-tile:visible")).to_have_count(1)
+    assert dialog.locator(".theme-library").evaluate(
+        "el=>el.scrollWidth<=el.clientWidth"
+    )
+    click("Apply theme")
+    expect(dialog).to_be_hidden()
+    expect(preview).to_have_css("background-color", "rgb(255, 237, 221)")
+    click("My themes")
+    tiles.filter(has_text="Sand").get_by_role("button", name="Remove theme").click()
+    expect(tiles).to_have_count(1)
+    click("Close")
+    expect(dialog).to_be_hidden()
+    expect(preview).to_have_css("background-color", "rgb(255, 237, 221)")
+    click("Undo")
+    expect(preview).to_have_css("background-color", "rgb(255, 255, 255)")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_builder_theme_designer(page):
     page.set_default_timeout(8000)
     page.emulate_media(reduced_motion="reduce")

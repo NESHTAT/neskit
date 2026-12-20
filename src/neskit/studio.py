@@ -101,6 +101,17 @@ def _palette(theme: Theme, fields: dict[str, Any]) -> tuple[float, float]:
     return _contrast(theme.primary, "#ffffff"), body
 
 
+def theme_sample(value: Theme) -> ui.column:
+    with ui.column().classes(
+        f"theme-sample nk-preview nk-{value.mode} w-full"
+    ) as sample:
+        with ui.row().classes("w-full items-center justify-between"):
+            ui.label(t("Preview", "Образец")).classes("text-lg")
+            ui.label(t("Continue", "Продолжить")).classes("sample-action")
+    sample.style(replace=value._tokens() + value._overrides())
+    return sample
+
+
 def theme_dialog(
     base: Theme,
     current: Theme | None,
@@ -169,10 +180,7 @@ def theme_dialog(
         ui.label(t("Applies to all pages", "Для всех страниц приложения")).classes(
             "ok-muted"
         )
-        with ui.column().classes("theme-sample nk-preview w-full") as sample:
-            with ui.row().classes("w-full items-center justify-between"):
-                ui.label(t("Preview", "Образец")).classes("text-lg")
-                ui.label(t("Continue", "Продолжить")).classes("sample-action")
+        sample = theme_sample(current or base)
         with ui.element("div").classes("theme-fields"):
             for name, label, options in (
                 (

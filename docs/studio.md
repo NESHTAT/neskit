@@ -3,6 +3,8 @@
 Select [App builder](builder.md) in Studio to arrange controls into an app
 and export Python. Studio and Builder have separate drafts. To style a project
 directly, use [Design theme](builder.md#theme-designer) in Builder.
+To reuse a Studio palette, download its JSON and import it under
+[My themes](builder.md#my-themes) in Workspace.
 
 ## Customize a component
 

@@ -25,6 +25,7 @@ from .layout import grid
 from .revisions import History
 from .starters import CATALOG, source
 from .theme import Theme
+from .theme_library import ThemeLibrary
 
 NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}")
 MANIFEST = ".neskit.json"
@@ -167,6 +168,7 @@ class Workspace:
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.library = Library(self.root)
+        self.themes = ThemeLibrary(self.root)
         self.projects: dict[str, Project] = {}
         self.closing = False
         for folder in sorted(self.root.iterdir()):
@@ -280,7 +282,9 @@ def dashboard(manager: Workspace) -> App:
         install()
         key = ui.context.client.request.query_params.get("project")
         if key is None:
-            builder(manager.create_draft, library=manager.library)
+            builder(
+                manager.create_draft, library=manager.library, themes=manager.themes
+            )
             return
         project = manager.projects.get(key)
         try:
@@ -296,6 +300,7 @@ def dashboard(manager: Workspace) -> App:
         builder(
             manager.create_draft,
             library=manager.library,
+            themes=manager.themes,
             project_history=history,
             revision=revision,
         )
