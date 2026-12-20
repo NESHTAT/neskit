@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a60 · Button event editor
+
+- Preview the click sequence as you edit a button, including targets, amounts and the final message.
+- Duplicate and reorder additional steps without re-entering their settings.
+
 ## 0.1.0a59 · Component gallery
 
 - Browse saved components as cards, search block labels and types, and filter by category.

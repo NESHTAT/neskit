@@ -84,6 +84,12 @@ changes. Visibility is a display rule, not validation or access control.
 
 ## Button events
 
+**Click sequence** shows the actions, targets, amounts and final message
+as you edit. The main action stays first. Use **Move step up**, **Move step
+down** or **Duplicate step** on any additional step. A copy appears directly
+after the original. For example, setting a counter to 5 and then adding 3
+gives 8. Swap those two steps and the result is 5.
+
 To prepare a workshop in one click, add two sliders and a text reminder.
 Add an **Action button**, choose **Show block**, select the reminder and
 enable **Start with target hidden**. Click **Add step** twice. Set the first
