@@ -18,6 +18,7 @@ from neskit.builder import (
     serialize,
 )
 from neskit.components import Library, MissingBlock, component, read_component
+from neskit.conditions import Rule
 from neskit.layouts import order_insights, workshop
 from neskit.workspace import Workspace
 
@@ -318,6 +319,58 @@ def test_min_height_round_trip():
     for invalid in (-1, 1201, True):
         with pytest.raises(ValueError):
             BlockStyle(min_height=invalid)
+
+
+def test_compound_conditions():
+    fields = (
+        Block("slider", "Places", "10", uid="places"),
+        Block("counter", "Booked", "9", uid="booked"),
+        Block("text_input", "Code", uid="code"),
+        Block("select", "Type", "Group, Solo", uid="type"),
+    )
+    rules = (
+        Rule("booked", "<", other="places"),
+        Rule("code", "==", other="type"),
+        Rule("code", "!=", "O'Neil"),
+    )
+    button = Block("action", "Reserve", "add:1", source=2, guard="all", rules=rules)
+    draft = Draft((*fields, button))
+    assert restore(serialize(draft)) == draft
+    with pytest.raises(ValueError):
+        restore(serialize(draft).replace(FORMAT, "neskit/29"))
+    with pytest.raises(MissingBlock):
+        component(draft, {button.uid, "booked", "code", "places"})
+    copies = draft.copies([0, 1, 2, 3, 4])
+    assert copies[-1].guard_refs == {b.uid for b in copies[:-1]}
+    code = python_source(draft)
+    compile(code, "app.py", "exec")
+    assert "value_2.get() < value_1.get() and input_3.get() == input_4.get()" in code
+    for invalid in (
+        Rule("code", ">", "A"),
+        Rule("booked", "==", "1"),
+        Rule("booked", "<", other="type"),
+        Rule("booked", "<", other="missing"),
+    ):
+        with pytest.raises(ValueError):
+            Draft(
+                (
+                    *fields,
+                    Block(
+                        "action",
+                        "Check",
+                        "add:1",
+                        source=2,
+                        guard="any",
+                        rules=(invalid,),
+                    ),
+                )
+            )
+    with pytest.raises(ValueError):
+        Rule("booked", "==", True)
+    with pytest.raises(ValueError):
+        Rule("booked", "unknown", 1)
+    with pytest.raises(ValueError):
+        Block("action", "Check", "add:1", source=2, guard="all", rules=rules * 2)
 
 
 def test_conditional_actions():

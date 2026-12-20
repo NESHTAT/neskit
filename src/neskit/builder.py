@@ -16,6 +16,8 @@ import neskit as nk
 
 from .api_table import ApiSource, ApiTable
 from .block_style import CARD_KEYS, DESIGN_KEYS, DEVICE_KEYS, BlockStyle
+from .conditions import CONDITION_INPUTS, COUNTERS, SOURCES, STRINGS, Rule, rule_editor
+from .conditions import LIMIT as RULE_LIMIT
 from .core import _ARITHMETIC, _SLOT, _check_slots
 from .dataset import Dataset, Report, Sum, aggregate
 from .formats import DataIssue, check_columns
@@ -28,17 +30,14 @@ if TYPE_CHECKING:
     from .revisions import History, Revision
 
 LIMIT = 24
-VERSION = 29
+VERSION = 30
 FORMAT = f"neskit/{VERSION}"
 TABLES = ("table", "sqlite", "api")
 PAGE_LIMIT = 8
-COUNTERS = ("counter", "animated_metric")
-SOURCES = ("slider", "progress", *COUNTERS)
 TEXT_FIELDS = ("text_input", "select", "date_input", *SOURCES)
 ACTIONS = {"add": "Add", "subtract": "Subtract", "set": "Set value", "reset": "Reset"}
 VISIBILITY = {"show": "Show block", "hide": "Hide block", "toggle": "Toggle visibility"}
 VISUAL_ACTIONS = {*VISIBILITY, "toggle:hidden", "show:hidden"}
-CONDITION_INPUTS = ("switch", "checkbox", "text_input")
 # SDK name: display name, sample label, initial setting, setting label
 TOOLS = {
     "title": ("Heading", "Project brief", "", ""),
@@ -328,6 +327,17 @@ class Block:
     guard: str = ""
     else_steps: tuple[Step, ...] = ()
     else_message: str = ""
+    rules: tuple[Rule, ...] = ()
+
+    @property
+    def checks(self) -> tuple[Rule, ...]:
+        if self.rules or not self.guard:
+            return self.rules
+        return (Rule(self.guard_uid, self.guard.partition(":")[0]),)
+
+    @property
+    def guard_refs(self) -> set[str]:
+        return {uid for r in self.checks for uid in (r.field, r.other) if uid}
 
     @property
     def guard_uid(self) -> str:
@@ -441,8 +451,13 @@ class Block:
             _check_slots(self.label, len(self.text_refs))
         if (
             not isinstance(self.guard, str)
+            or not isinstance(self.rules, tuple)
+            or len(self.rules) > RULE_LIMIT
+            or not all(isinstance(r, Rule) for r in self.rules)
+            or (self.rules and self.guard not in ("all", "any"))
             or (
                 self.guard
+                and not self.rules
                 and not re.fullmatch(r"(on|off):[a-zA-Z0-9_-]{1,40}", self.guard)
             )
             or ((self.else_steps or self.else_message) and not self.guard)
@@ -833,13 +848,8 @@ class Draft:
         containers = {b.uid for b in self.blocks if b.kind == "container"}
         by_id = {b.uid: b for b in self.blocks}
         for b in self.blocks:
-            if b.guard and (
-                b.guard_uid not in by_id
-                or by_id[b.guard_uid].kind not in CONDITION_INPUTS
-            ):
-                raise ValueError(
-                    "Choose a switch, checkbox or text input on this page."
-                )
+            for rule in b.checks:
+                rule.validate(by_id)
             for step in (*b.steps, *b.else_steps):
                 target = by_id.get(step.target)
                 if not target or target.uid == b.uid:
@@ -992,6 +1002,14 @@ class Draft:
                 guard=b.guard.partition(":")[0] + ":" + ids[b.guard_uid]
                 if b.guard_uid in ids
                 else b.guard,
+                rules=tuple(
+                    replace(
+                        r,
+                        field=ids.get(r.field, r.field),
+                        other=ids.get(r.other, r.other),
+                    )
+                    for r in b.rules
+                ),
                 text_refs=tuple(ids.get(uid, uid) for uid in b.text_refs),
                 when=b.when.partition(":")[0] + ":" + ids[b.condition_uid]
                 if b.condition_uid in ids
@@ -1185,9 +1203,11 @@ class Draft:
                     fallback = block.sequence(positions, otherwise=True)
 
                     def switch() -> None:
-                        matched = not block.guard or _active(
-                            inputs[block.guard_uid].get()
-                        ) == block.guard.startswith("on:")
+                        combine = any if block.guard == "any" else all
+                        matched = combine(
+                            rule.matches(lambda uid: values_by_uid[uid].get())
+                            for rule in block.checks
+                        )
                         for action in actions if matched else fallback:
                             if action.value in VISUAL_ACTIONS:
                                 target = frames[action.source]
@@ -1345,7 +1365,7 @@ def _page_body(draft: Draft, links: dict[str, tuple[Page, Block]]) -> str:
         lines.append(f"with nk.grid({draft.columns}):")
     visible = draft.visibility_targets()
     referenced = {v.condition_uid for v in blocks if v.when}
-    referenced.update(b.guard_uid for b in blocks if b.guard)
+    referenced.update(uid for b in blocks for uid in b.guard_refs)
     referenced.update(uid for b in blocks for uid in b.text_refs)
     inputs = {
         b.uid: i
@@ -1388,12 +1408,11 @@ def _page_body(draft: Draft, links: dict[str, tuple[Page, Block]]) -> str:
             positions = {b.uid: j for j, b in enumerate(blocks, 1)}
             body = indent + "    "
             if block.guard:
-                control = inputs[block.guard_uid]
-                expr = f"input_{control}.get()"
-                if blocks[control - 1].kind == "text_input":
-                    expr += ".strip()"
-                if block.guard.startswith("off:"):
-                    expr = "not " + expr
+                join = " or " if block.guard == "any" else " and "
+                text_fields = {b.uid for b in blocks if b.kind == "text_input"}
+                expr = join.join(
+                    rule.source(variables, text_fields) for rule in block.checks
+                )
                 lines.append(f"{body}if {expr}:")
                 body += "    "
             for otherwise, message in (
@@ -1522,7 +1541,7 @@ def _items(draft: Draft) -> list[dict]:
     default_style = BlockStyle()
     for block in draft.blocks:
         item = asdict(block)
-        for key in ("guard", "else_steps", "else_message"):
+        for key in ("guard", "else_steps", "else_message", "rules"):
             if not item[key]:
                 item.pop(key)
         if not block.steps:
@@ -1602,6 +1621,8 @@ def restore(raw: str) -> Draft:
                 raise ValueError
             if not all(isinstance(item, dict) for item in items):
                 raise ValueError
+            if version < 30 and any("rules" in item for item in items):
+                raise ValueError
             if version < 29 and any(
                 {"guard", "else_steps", "else_message"}.intersection(item)
                 for item in items
@@ -1678,6 +1699,13 @@ def restore(raw: str) -> Draft:
                 return tuple(Block(**item) for item in items)
             positions = {item["uid"]: i for i, item in enumerate(items, 1)}
             for item in items:
+                if "rules" in item:
+                    if (
+                        not isinstance(item["rules"], list)
+                        or not 1 <= len(item["rules"]) <= RULE_LIMIT
+                    ):
+                        raise ValueError
+                    item["rules"] = tuple(Rule(**r) for r in item["rules"])
                 for key in ("steps", "else_steps"):
                     if key not in item:
                         continue
@@ -2271,6 +2299,7 @@ def builder(
             read_steps: Callable[[], tuple[tuple[Step, ...], str]] | None = None
             read_else: Callable[[], tuple[tuple[Step, ...], str]] | None = None
             guard_field: ui.select | None = None
+            read_guard: Callable[[], tuple[str, tuple[Rule, ...]]] | None = None
             link: ui.select | None = None
             schema = schema_editor(value) if kind == "sqlite" else None
             parent_choice = None
@@ -2397,20 +2426,17 @@ def builder(
                     caption.set_value(options[op])
                 guards = condition_options(index)
                 existing = blocks[index] if index is not None else None
-                if len(guards) > 1:
-                    guard_field = (
-                        ui.select(
-                            guards,
-                            label=t("If", "Если"),
-                            value=existing.guard if existing else "",
+                if len(guards) > 1 or any(
+                    b.kind in (*SOURCES, *STRINGS) for b in blocks
+                ):
+                    with ui.column().classes("w-full gap-2") as guard_panel:
+                        guard_field, read_guard = rule_editor(blocks, guards, existing)
+                        then_label = ui.label(t("Then", "Тогда")).classes(
+                            "text-weight-medium"
                         )
-                        .props("outlined")
-                        .classes("w-full")
-                    )
-                    then_label = ui.label(t("Then", "Тогда")).classes(
-                        "text-weight-medium"
-                    )
-                    then_label.bind_visibility_from(guard_field, "value", backward=bool)
+                        then_label.bind_visibility_from(
+                            guard_field, "value", backward=bool
+                        )
                 operation = (
                     ui.select(options, label=t("On click", "При нажатии"), value=op)
                     .props("outlined")
@@ -2486,9 +2512,7 @@ def builder(
                     )
                     mode = operation.value
                     if guard_field:
-                        guard_field.set_visibility(mode != "page")
-                        if mode == "page":
-                            guard_field.set_value("")
+                        guard_panel.set_visibility(mode != "page")
                     sequence_panel.set_visibility(mode != "page")
                     current = visual_targets if mode in VISIBILITY else targets
                     if mode != "page":
@@ -2841,10 +2865,10 @@ def builder(
                         if read_steps and operation and operation.value != "page"
                         else ((), "")
                     )
-                    guard = (
-                        guard_field.value
-                        if guard_field and operation and operation.value != "page"
-                        else ""
+                    guard, rules = (
+                        read_guard()
+                        if read_guard and operation and operation.value != "page"
+                        else ("", ())
                     )
                     fallback_steps, fallback_message = (
                         read_else() if guard and read_else else ((), "")
@@ -2879,6 +2903,7 @@ def builder(
                         guard,
                         fallback_steps,
                         fallback_message,
+                        rules,
                     )
                     i = len(blocks) if index is None else index
                     new = replace(draft, blocks=(*blocks[:i], item, *blocks[i + 1 :]))
@@ -2994,8 +3019,13 @@ def builder(
                     + condition_options(i)[item.when]
                 )
             if item.guard:
+                names = {b.uid: b.label for b in blocks}
+                choices = condition_options(i)
+                join = t(" OR ", " ИЛИ ") if item.guard == "any" else t(" AND ", " И ")
                 ui.icon("call_split").tooltip(
-                    t("If", "Если") + ": " + condition_options(i)[item.guard]
+                    t("If", "Если")
+                    + ": "
+                    + join.join(r.describe(names, choices) for r in item.checks)
                 )
             if item.steps or item.message:
                 ui.icon("playlist_play").tooltip(

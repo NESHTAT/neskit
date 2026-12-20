@@ -316,6 +316,65 @@ def test_api_builder(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_compound_button(page):
+    page.set_default_timeout(8000)
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto(page.url + "builder?example=blank")
+    dialog = page.get_by_role("dialog")
+    preview = page.locator(".builder-preview")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    def choose(label, option):
+        dialog.get_by_role("combobox", name=label, exact=True).click()
+        page.get_by_role("option", name=option, exact=True).click()
+        expect(page.get_by_role("option")).to_have_count(0)
+
+    for kind in ("Slider", "Counter", "Text input"):
+        click(kind)
+        click("Add block")
+        expect(dialog).to_be_hidden()
+    click("Action button")
+    dialog.get_by_label("Label", exact=True).fill("Check")
+    choose("If", "1 · Capacity — compare")
+    choose("Comparison", ">=")
+    choose("Compare with", "2 · Reviews")
+    click("Add condition")
+    choose("Condition", "3 · Owner — filled")
+    dialog.get_by_label("Else message").fill("Not ready")
+    assert dialog.locator(".ok-card").evaluate("el => el.scrollWidth <= el.clientWidth")
+    click("Add block")
+    expect(dialog).to_be_hidden()
+    run = preview.get_by_role("button", name="Check", exact=True)
+    run.click()
+    expect(page.get_by_text("Not ready", exact=True)).to_be_visible()
+    expect(preview).to_contain_text("Capacity: 50")
+    preview.get_by_role("textbox").fill("Alex")
+    run.click()
+    expect(preview).to_contain_text("Capacity: 60")
+    page.locator(".builder-line").last.locator(".edit-block").click()
+    expect(dialog.locator(".condition-row").first).to_contain_text("2 · Reviews")
+    choose("Combine conditions", "OR")
+    choose("Compare with", "Constant")
+    dialog.get_by_role("textbox", name="Comparison value").fill("50")
+    for _ in range(2):
+        click("Add condition")
+    expect(dialog.get_by_role("button", name="Add condition")).to_be_disabled()
+    for _ in range(2):
+        dialog.get_by_role("button", name="Remove condition").last.click()
+    click("Apply")
+    expect(dialog).to_be_hidden()
+    preview.get_by_role("textbox").fill("")
+    run.click()
+    expect(preview).to_contain_text("Capacity: 60")
+    with page.expect_download() as downloaded:
+        click("Download app.py")
+    code = downloaded.value.path().read_text()
+    assert "if value_1.get() >= 50 or input_3.get().strip():" in code
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_button_branches(page):
     page.set_default_timeout(8000)
     page.goto(page.url + "builder?example=blank")
@@ -365,7 +424,7 @@ def test_event_editor_order(page):
     page.set_viewport_size({"width": 375, "height": 812})
     page.goto(page.url + "builder?example=blank")
     dialog = page.get_by_role("dialog")
-    flow = dialog.locator(".event-flow")
+    flow = dialog.locator(".event-flow:visible")
     steps = dialog.locator(".event-step")
 
     def click(name):

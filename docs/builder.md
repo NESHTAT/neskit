@@ -34,7 +34,7 @@ Containers cannot contain other containers.
 **Duplicate** copies the entire group and reconnects internal actions and
 charts to the new blocks. It copies layout, not stored records. Removing
 a container keeps its children on the page. Exported Python uses `nk.card`
-and `nk.grid`. Drafts saved in `neskit/29` require a61 or later. Older drafts still open.
+and `nk.grid`. Drafts saved in `neskit/30` require a62 or later. Older drafts still open.
 
 ```python
 with nk.card("Weekly plan", responsive=True):
@@ -92,10 +92,27 @@ changes. Visibility is a display rule, not validation or access control.
 4. Click the button with an empty field, then with a name. Clear it and click
    again to hide the previous confirmation. Spaces alone count as empty.
 
-The button checks one field, switch or checkbox on the same page once per
+The button checks the selected fields on the same page once per
 click. Only the matching branch runs. **Else** accepts up to four steps and
 an optional message. Leave it empty to do nothing. Selecting **Always** and
 applying removes the condition and fallback. Navigation is unconditional.
+
+## Compound conditions
+
+Try a booking counter that only advances when a name is present and a place is available.
+
+1. Add a **Text input** `Name`, a **Slider** `Places` starting at 2 and a **Counter** `Booked` starting at 0.
+2. Add an **Action button**. Under **If**, choose `Name — filled`. Click **Add condition** and keep **AND**.
+3. Choose `Booked — compare`, **Comparison** `<` and **Compare with** `Places`.
+4. Under **Then**, add 1 to `Booked`. Set **Else message** to `Check the name and available places`.
+5. Enter a name and click three times. The counter stops at 2. Increase `Places` and try again.
+
+Use **AND** to require all checks or **OR** to accept any one. One group holds
+up to four checks. Numbers support `==`, `!=`, `<`, `<=`, `>` and `>=`.
+Compare against another numeric field or a whole number from 0 to 999999999.
+Text inputs and dropdowns support exact `==` and `!=` comparisons with another
+text field, dropdown or a constant of up to 160 characters. Case and spaces
+matter. Only the filled/empty checks ignore surrounding whitespace.
 
 ## Button events
 

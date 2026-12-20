@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a62 · Compound button conditions
+
+- Combine up to four checks with AND or OR. Compare numbers, text and dropdown selections with constants or other fields.
+- Preserve both operands in Python exports, copied components and `neskit/30` drafts. Earlier drafts still open.
+
 ## 0.1.0a61 · Conditional button actions
 
 - Choose a text input, checkbox or switch and run one of two action sequences on click.
