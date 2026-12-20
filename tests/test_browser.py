@@ -316,6 +316,57 @@ def test_api_builder(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_event_editor_order(page):
+    page.set_default_timeout(8000)
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto(page.url + "builder?example=blank")
+    dialog = page.get_by_role("dialog")
+    flow = dialog.locator(".event-flow")
+    steps = dialog.locator(".event-step")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    click("Counter")
+    click("Add block")
+    expect(dialog).to_be_hidden()
+    click("Action button")
+    page.get_by_label("Label", exact=True).fill("Run sequence")
+    click("Add step")
+    page.get_by_label("Step amount").fill("3")
+    click("Duplicate step")
+    expect(steps.nth(1).get_by_label("Step amount")).to_have_value("3")
+    steps.nth(1).get_by_role("combobox", name="Next action").click()
+    page.get_by_role("option", name="Set value", exact=True).click()
+    steps.nth(1).get_by_label("Step amount").fill("5")
+    expect(flow).to_contain_text("3. Set value 5")
+    steps.nth(1).get_by_role("button", name="Move step up").click()
+    expect(flow).to_contain_text("2. Set value 5")
+    expect(flow).to_contain_text("3. Add 3")
+    expect(steps.first.get_by_role("button", name="Move step up")).to_be_disabled()
+    for _ in range(2):
+        steps.first.get_by_role("button", name="Duplicate step").click()
+    expect(page.get_by_role("button", name="Add step")).to_be_disabled()
+    expect(steps.last.get_by_role("button", name="Duplicate step")).to_be_disabled()
+    for _ in range(2):
+        steps.first.get_by_role("button", name="Remove step").click()
+    expect(steps).to_have_count(2)
+    assert dialog.locator(".ok-card").evaluate("el => el.scrollWidth <= el.clientWidth")
+    click("Add block")
+    preview = page.locator(".builder-preview")
+    preview.get_by_role("button", name="Run sequence").click()
+    expect(preview).to_contain_text("Reviews: 8")
+    page.locator(".builder-line").last.locator(".edit-block").click()
+    expect(flow).to_contain_text("2. Set value 5")
+    steps.first.get_by_role("button", name="Move step down").click()
+    expect(flow).to_contain_text("3. Set value 5")
+    click("Apply")
+    expect(dialog).to_be_hidden()
+    preview.get_by_role("button", name="Run sequence").click()
+    expect(preview).to_contain_text("Reviews: 5")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_action_sequence(page):
     page.set_default_timeout(8000)
     page.goto(page.url + "builder?example=blank")

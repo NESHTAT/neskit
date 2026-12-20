@@ -122,46 +122,109 @@ class Step:
             raise ValueError("Invalid action step.")
 
 
+@dataclass
+class _ActionRow:
+    panel: ui.column
+    title: ui.label
+    up: ui.button
+    down: ui.button
+    duplicate: ui.button
+    op: ui.select
+    target: ui.select
+    number: ui.input
+
+
 def _step_editor(
     blocks: tuple["Block", ...],
     options: dict[str, str],
     visual: dict[int, str],
     numeric: dict[int, str],
     existing: "Block | None",
+    primary: tuple[ui.select, ui.select, ui.input],
 ) -> Callable[[], tuple[tuple[Step, ...], str]]:
     choices = {k: v for k, v in options.items() if k != "page"}
-    rows: list[tuple[ui.select, ui.select, ui.input]] = []
+    rows: list[_ActionRow] = []
+    with ui.column().classes("event-flow w-full gap-1"):
+        ui.label(t("Click sequence", "Порядок действий при нажатии")).classes(
+            "text-weight-medium"
+        )
+        summary = (
+            ui.label().classes("w-full whitespace-pre-line").props('aria-live="polite"')
+        )
     panel = ui.column().classes("w-full gap-2")
 
-    def append(step: Step | None = None) -> None:
+    def describe(op: ui.select, target: ui.select, number: ui.input) -> str:
+        amount = (
+            f" {number.value.strip() or '…'}"
+            if op.value in ("set", "add", "subtract")
+            else ""
+        )
+        return f"{options[op.value]}{amount} · {visual.get(target.value, '')}"
+
+    def refresh() -> None:
+        lines = [f"1. {describe(*primary)}"]
+        for i, item in enumerate(rows, 2):
+            item.title.set_text(f"{t('Step', 'Шаг')} {i}")
+            item.up.set_enabled(i > 2)
+            item.down.set_enabled(i <= len(rows))
+            item.duplicate.set_enabled(len(rows) < 4)
+            lines.append(f"{i}. {describe(item.op, item.target, item.number)}")
+        if notice.value.strip():
+            lines.append(f"{t('Message', 'Сообщение')}: {notice.value.strip()}")
+        summary.set_text("\n".join(lines))
+        add.set_enabled(len(rows) < 4 and bool(choices))
+
+    def append(mode: str, initial: int | None, amount: str, position: int) -> None:
         if len(rows) >= 4 or not choices:
             return
-        mode, _, amount = (
-            step.value.partition(":") if step else (next(iter(choices)), "", "1")
-        )
-        initial = next(
-            (i for i in visual if step and blocks[i - 1].uid == step.target), None
-        )
-        with panel, ui.column().classes("w-full gap-2 border rounded-lg p-3") as row:
-            with ui.row().classes("w-full items-center no-wrap"):
-                op = (
-                    ui.select(
-                        choices,
-                        label=t("Next action", "Следующее действие"),
-                        value=mode,
-                    )
-                    .props("outlined dense")
-                    .classes("grow")
-                )
 
-                def remove() -> None:
-                    rows.remove((op, target, number))
-                    row.delete()
-                    add.enable()
+        def move(delta: int) -> None:
+            index = rows.index(item)
+            if 0 <= index + delta < len(rows):
+                rows.insert(index + delta, rows.pop(index))
+                row.move(panel, index + delta)
+                refresh()
 
-                ui.button(icon="delete_outline", on_click=remove).props(
-                    f'flat round aria-label="{t("Remove step", "Удалить шаг")}"'
+        def remove() -> None:
+            rows.remove(item)
+            row.delete()
+            refresh()
+
+        def copy_step() -> None:
+            append(op.value, target.value, number.value, rows.index(item) + 1)
+
+        def control(icon: str, label: str, handler: Callable[[], None]) -> ui.button:
+            return (
+                ui.button(icon=icon, on_click=handler)
+                .props(f'flat round dense aria-label="{label}"')
+                .tooltip(label)
+            )
+
+        with (
+            panel,
+            ui.column().classes("event-step w-full gap-2 border rounded-lg p-3") as row,
+        ):
+            with ui.row().classes("w-full items-center gap-1"):
+                title = ui.label().classes("grow text-weight-medium")
+                up = control(
+                    "keyboard_arrow_up", t("Move step up", "Шаг выше"), lambda: move(-1)
                 )
+                down = control(
+                    "keyboard_arrow_down",
+                    t("Move step down", "Шаг ниже"),
+                    lambda: move(1),
+                )
+                duplicate = control(
+                    "content_copy", t("Duplicate step", "Дублировать шаг"), copy_step
+                )
+                control("delete_outline", t("Remove step", "Удалить шаг"), remove)
+            op = (
+                ui.select(
+                    choices, label=t("Next action", "Следующее действие"), value=mode
+                )
+                .props("outlined dense")
+                .classes("w-full")
+            )
             available = visual if mode in VISIBILITY else numeric
             target = (
                 ui.select(
@@ -173,7 +236,7 @@ def _step_editor(
                 .classes("w-full")
             )
             number = (
-                ui.input(t("Step amount", "Значение шага"), value=amount or "1")
+                ui.input(t("Step amount", "Значение шага"), value=amount)
                 .props("outlined dense maxlength=4 inputmode=numeric")
                 .classes("w-full")
             )
@@ -190,16 +253,18 @@ def _step_editor(
 
             op.on_value_change(configure)
             configure()
-            rows.append((op, target, number))
-            if len(rows) == 4:
-                add.disable()
+            item = _ActionRow(row, title, up, down, duplicate, op, target, number)
+            rows.insert(position, item)
+            row.move(panel, position)
+            for widget in (op, target, number):
+                widget.on_value_change(refresh)
+            refresh()
 
     add = ui.button(
-        t("Add step", "Добавить шаг"), icon="add", on_click=lambda: append()
+        t("Add step", "Добавить шаг"),
+        icon="add",
+        on_click=lambda: append(next(iter(choices)), None, "1", len(rows)),
     ).props("flat no-caps")
-    if existing:
-        for step in existing.steps:
-            append(step)
     notice = (
         ui.input(
             t("Message after actions", "Сообщение после действий"),
@@ -208,14 +273,22 @@ def _step_editor(
         .props("outlined maxlength=160")
         .classes("w-full")
     )
+    for widget in (*primary, notice):
+        widget.on_value_change(refresh)
+    if existing:
+        positions = {b.uid: i for i, b in enumerate(blocks, 1)}
+        for step in existing.steps:
+            mode, _, amount = step.value.partition(":")
+            append(mode, positions[step.target], amount or "1", len(rows))
+    refresh()
 
     def read() -> tuple[tuple[Step, ...], str]:
         result = []
-        for op, target, number in rows:
-            value = op.value
+        for item in rows:
+            value = item.op.value
             if value in ("add", "subtract", "set"):
-                value += ":" + number.value.strip()
-            result.append(Step(blocks[target.value - 1].uid, value))
+                value += ":" + item.number.value.strip()
+            result.append(Step(blocks[item.target.value - 1].uid, value))
         return tuple(result), notice.value.strip()
 
     return read
@@ -2301,6 +2374,7 @@ def builder(
                         visual_targets,
                         targets,
                         blocks[index] if index is not None else None,
+                        (operation, link, field),
                     )
 
                 def configure_action() -> None:
