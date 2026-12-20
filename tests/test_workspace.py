@@ -8,8 +8,22 @@ from contextlib import closing
 import pytest
 from playwright.async_api import async_playwright, expect
 
-from neskit.layouts import order_insights
+from neskit.data_manager import database
+from neskit.layouts import client_orders, order_insights
 from neskit.workspace import Workspace
+
+
+def test_data_manager_checks_revision_and_database(tmp_path):
+    history = Workspace(tmp_path).create_draft("OrderBook", order_insights())
+    first = history.open()
+    path = database(history, first)
+    assert path == history.directory / "app.sqlite3" and not path.exists()
+    latest = history.save(first, client_orders())
+    with pytest.raises(ValueError, match="Reopen"):
+        database(history, first)
+    path.with_name("app.sqlite3-wal").mkdir()
+    with pytest.raises(ValueError, match="regular"):
+        database(history, latest)
 
 
 def test_catalog(tmp_path):

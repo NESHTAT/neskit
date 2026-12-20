@@ -3682,6 +3682,22 @@ def builder(
                 ).props("flat no-caps")
         with ui.column().classes("builder-library w-full gap-3"):
             page_list = ui.column().classes("builder-pages w-full gap-1")
+
+            def manage_data() -> None:
+                from .data_manager import data_manager
+
+                def configure(page: int, index: int | None) -> None:
+                    visit(page)
+                    edit("sqlite", index)
+
+                with dialog_host:
+                    data_manager(project, active, configure, project_history, revision)
+
+            ui.button(
+                t("Data manager", "Менеджер данных"),
+                icon="storage",
+                on_click=manage_data,
+            ).props("outline no-caps").classes("w-full")
             ui.label(t("Add components", "Компоненты")).classes("builder-caption")
             if library is not None:
                 from .components import library_dialog

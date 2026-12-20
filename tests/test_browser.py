@@ -769,6 +769,73 @@ def test_builder_connections(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_data_manager_remote_fields(page):
+    page.goto(page.url + "builder?example=client-orders")
+    manager = page.locator(".data-manager")
+    page.get_by_role("button", name="Data manager", exact=True).click()
+    cards = manager.locator(".data-table-card")
+    expect(cards).to_have_count(2)
+    expect(cards.last).to_contain_text("Linked to: Clients / Customer")
+    cards.last.get_by_role("button", name="Edit fields").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_label("Field name").first).to_have_value("Product")
+    dialog.get_by_label("Field name").first.fill("Material")
+    dialog.get_by_role("button", name="Apply", exact=True).click()
+    expect(page.locator(".builder-preview")).to_contain_text("Material")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_data_manager(page, tmp_path):
+    page.set_default_timeout(10000)
+    page.goto(page.url + "builder?example=blank")
+    manager = page.locator(".data-manager")
+    preview = page.locator(".builder-preview")
+
+    def click(name, scope=page):
+        scope.get_by_role("button", name=name, exact=True).click()
+
+    click("Data manager")
+    click("Create table", manager)
+    page.get_by_label("Field name").first.fill("Student")
+    click("Add block")
+    click("Data manager")
+    expect(manager).to_contain_text("Student")
+    expect(manager.get_by_role("button", name="Open records")).to_be_disabled()
+    click("Close", manager)
+    click("Create project")
+    page.get_by_label("Project name").fill("Classes")
+    click("Save project")
+    click("Edit project")
+    page.wait_for_url("**/builder?project=Classes", wait_until="domcontentloaded")
+    folder = tmp_path / "projects/Classes"
+    click("Data manager")
+    expect(manager).to_contain_text("Student")
+    assert not (folder / "app.sqlite3").exists()
+    click("Open records", manager)
+    expect(manager).to_contain_text("0 records")
+    click("Add record", manager)
+    for label, value in [("Student", "Demo Jay"), ("Region", "West"), ("Units", "6")]:
+        page.get_by_label(label, exact=True).fill(value)
+    click("Save record")
+    expect(manager.get_by_role("cell", name="Demo Jay")).to_be_visible()
+    click("Edit", manager)
+    page.get_by_label("Student", exact=True).fill("Demo Raven")
+    click("Save record")
+    expect(manager.get_by_role("cell", name="Demo Raven")).to_be_visible()
+    click("All tables", manager)
+    click("Close", manager)
+    expect(preview).to_contain_text("0 records")
+    page.reload()
+    page.set_viewport_size({"width": 375, "height": 812})
+    click("Data manager")
+    click("Open records", manager)
+    expect(manager.get_by_role("cell", name="Demo Raven")).to_be_visible()
+    assert manager.evaluate("el=>el.scrollWidth<=el.clientWidth")
+    for filename in ("app.py", "draft.json"):
+        assert "Demo Raven" not in (folder / filename).read_text()
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_sqlite_designer(page, tmp_path):
     page.set_default_timeout(6000)
     page.locator('a[href="/builder"]').click()
