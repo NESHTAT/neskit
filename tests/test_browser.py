@@ -687,6 +687,9 @@ def test_sqlite_designer(page, tmp_path):
     page.get_by_label("Project name").fill("records")
     click("Save project")
     click("Edit project")
+    page.wait_for_url(
+        "**/builder?project=records", wait_until="domcontentloaded", timeout=15000
+    )
     expect(page.get_by_text("0 records", exact=True)).to_be_visible()
     root = tmp_path / "projects/records"
     assert not (root / "app.sqlite3").exists()
@@ -775,6 +778,7 @@ def test_formula(page):
     page.get_by_role("option", name="÷ Divide").click()
     expect(page.get_by_role("option")).to_have_count(0)
     click("Add block")
+    expect(page.get_by_role("dialog")).to_be_hidden()
     expect(preview.get_by_text("Result: —", exact=True)).to_be_visible()
     preview.get_by_role("button", name="Increment").click()
     expect(preview.get_by_text("Result: 50", exact=True)).to_be_visible()
@@ -1732,6 +1736,7 @@ def test_financial_report_preview(page):
     dialog.get_by_role("button", name="Save record").click()
     expect(dialog.get_by_role("cell", name="Rent")).to_be_visible()
     dialog.get_by_role("button", name="Close", exact=True).click()
+    expect(dialog).to_be_hidden()
     preview.get_by_role("button", name="Financial report").click()
     expect(dialog.get_by_role("cell", name="-42.50", exact=True)).to_be_visible()
     dialog.get_by_label("From", exact=True).fill("2026-03-02")
