@@ -6,7 +6,7 @@ from dataclasses import replace
 import pytest
 
 from neskit import backup
-from neskit.builder import restore, serialize
+from neskit.builder import FORMAT, restore, serialize
 from neskit.layouts import sales_desk
 from neskit.records_table import RecordsTable
 from neskit.storage import MOVEMENT, PARENT, PRODUCT, Conflict, InUse
@@ -19,7 +19,7 @@ def test_sales_dependencies():
     with pytest.raises(ValueError):
         serialize(replace(draft, pages=draft.pages[1:]))
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/28", "neskit/15"))
+        restore(serialize(draft).replace(FORMAT, "neskit/15"))
 
 
 def test_atomic_orders(tmp_path):

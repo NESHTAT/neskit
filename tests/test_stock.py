@@ -6,7 +6,7 @@ from dataclasses import replace
 import pytest
 
 from neskit import backup
-from neskit.builder import python_source, restore, serialize
+from neskit.builder import FORMAT, python_source, restore, serialize
 from neskit.layouts import stock_ledger
 from neskit.records_table import RecordsTable
 from neskit.storage import Conflict, InUse
@@ -18,7 +18,7 @@ def test_stock_schema():
     assert restore(serialize(draft)) == draft
     compile(python_source(draft), "app.py", "exec")
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/28", "neskit/14"))
+        restore(serialize(draft).replace(FORMAT, "neskit/14"))
     with pytest.raises(ValueError):
         replace(draft.blocks[0], stock="SKU")
 

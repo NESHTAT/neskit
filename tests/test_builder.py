@@ -320,6 +320,48 @@ def test_min_height_round_trip():
             BlockStyle(min_height=invalid)
 
 
+def test_conditional_actions():
+    button = Block(
+        "action",
+        "Check",
+        "add:1",
+        source=3,
+        guard="off:ready",
+        else_steps=(Step("hint", "hide"),),
+        else_message="Already done",
+    )
+    draft = Draft(
+        (
+            button,
+            Block("checkbox", "Ready", "Off", uid="ready"),
+            Block("counter", "Attempts", "0"),
+            Block("text", "Hint", uid="hint"),
+        )
+    )
+    assert restore(serialize(draft)) == draft
+    with pytest.raises(ValueError):
+        restore(serialize(draft).replace(FORMAT, "neskit/28"))
+    with pytest.raises(ValueError):
+        restore(serialize(draft).replace("off:ready", "off:hint"))
+    with pytest.raises(ValueError):
+        restore(serialize(draft).replace("off:ready", ""))
+    with pytest.raises(MissingBlock):
+        component(draft, {button.uid, draft.blocks[2].uid, "ready"})
+    with pytest.raises(MissingBlock):
+        component(draft, {button.uid, draft.blocks[2].uid, "hint"})
+    copied = draft.copies([0, 1, 2, 3])
+    assert copied[0].guard_uid == copied[1].uid
+    assert copied[0].else_steps[0].target == copied[3].uid
+    code = python_source(draft)
+    compile(code, "app.py", "exec")
+    assert "if not input_2.get():" in code
+    assert (
+        code.index("else:")
+        < code.index("block_4.set_visibility(False)")
+        < code.index("ui.notify(")
+    )
+
+
 def test_sequence_dependencies():
     button = Block(
         "action",

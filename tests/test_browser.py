@@ -316,6 +316,50 @@ def test_api_builder(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_button_branches(page):
+    page.set_default_timeout(8000)
+    page.goto(page.url + "builder?example=blank")
+    dialog = page.get_by_role("dialog")
+    preview = page.locator(".builder-preview")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    for kind in ("Text input", "Counter"):
+        click(kind)
+        click("Add block")
+        expect(dialog).to_be_hidden()
+    click("Action button")
+    dialog.get_by_label("Label", exact=True).fill("Check name")
+    dialog.get_by_role("combobox", name="If", exact=True).click()
+    page.get_by_role("option", name="1 · Owner — filled").click()
+    click("Add else step")
+    dialog.get_by_label("Step amount").fill("2")
+    dialog.get_by_label("Else message").fill("Enter a name")
+    click("Add block")
+    expect(dialog).to_be_hidden()
+    owner = preview.get_by_role("textbox")
+    owner.fill("   ")
+    preview.get_by_role("button", name="Check name").click()
+    expect(preview).to_contain_text("Reviews: 2")
+    expect(page.get_by_text("Enter a name", exact=True)).to_be_visible()
+    owner.fill("Alex")
+    preview.get_by_role("button", name="Check name").click()
+    expect(preview).to_contain_text("Reviews: 12")
+    page.locator(".builder-line").last.locator(".edit-block").click()
+    expect(dialog.get_by_label("Else message")).to_have_value("Enter a name")
+    dialog.get_by_role("combobox", name="If", exact=True).click()
+    page.get_by_role("option", name="Always", exact=True).click()
+    expect(dialog.locator(".event-else")).to_be_hidden()
+    click("Apply")
+    expect(dialog).to_be_hidden()
+    with page.expect_download() as downloaded:
+        click("Save draft")
+    button = json.loads(downloaded.value.path().read_bytes())["blocks"][-1]
+    assert not {"guard", "else_steps", "else_message"}.intersection(button)
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_event_editor_order(page):
     page.set_default_timeout(8000)
     page.set_viewport_size({"width": 375, "height": 812})

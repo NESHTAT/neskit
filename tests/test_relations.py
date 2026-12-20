@@ -4,7 +4,7 @@ from dataclasses import replace
 import pytest
 
 from neskit import backup
-from neskit.builder import restore, serialize
+from neskit.builder import FORMAT, restore, serialize
 from neskit.layouts import client_orders
 from neskit.records_table import RecordsTable
 from neskit.storage import PARENT, Conflict, InUse
@@ -17,7 +17,7 @@ def test_parent_required_across_pages():
     with pytest.raises(ValueError):
         serialize(replace(draft, blocks=()))
     with pytest.raises(ValueError):
-        restore(serialize(draft).replace("neskit/28", "neskit/13"))
+        restore(serialize(draft).replace(FORMAT, "neskit/13"))
 
 
 def test_linked_record_lifecycle(tmp_path):
