@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a66 · Data manager
+
+- Browse SQLite tables across pages, create a table on the active page and edit its fields.
+- Open saved project records inside Builder. The canvas keeps its temporary test data separate.
+
 ## 0.1.0a65 · My themes
 
 - Save up to 48 theme snapshots per Workspace, search the gallery and apply a copy across project pages.

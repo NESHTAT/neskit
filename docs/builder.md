@@ -483,6 +483,23 @@ Reset uses the configured initial value. Each click changes one control in
 the current tab. The draft saves the rule, not the result of a test click.
 Reassign or remove dependent buttons before deleting their target.
 
+## Data manager
+
+1. In Builder, open **Data manager → Create table** on the page where the
+   form should appear. Name the fields, choose types and click **Add block**.
+   The manager lists SQLite tables from every page. **Edit fields** opens
+   the owning page. Changing a field name or type starts a separate collection;
+   previous rows stay on disk.
+2. Save your project in Workspace and open **Edit project**. Save any pending
+   design changes. Select **Data manager → Open records** on the table card.
+3. Use **Add record → Save record**, or **Edit** an existing row. Return to
+   **All tables** to open a related table. Use **Refresh records** to see
+   changes made by another tab or the running app.
+
+The manager writes directly to the project's `app.sqlite3`. Layout undo
+does not undo record changes. Canvas test rows stay separate. Project ZIP
+contains the design and code; use a stopped project's backup to include data.
+
 ## SQLite records { #sqlite }
 
 ![Order book with three test records and a linked chart](screens/builder-orders.png)
@@ -493,7 +510,7 @@ Reassign or remove dependent buttons before deleting their target.
    `4`, `150.25` and `2026-12-20`. Check **Paid**, then **Save record**.
    The sales chart updates. **Edit** opens the same form for changes or
    **Delete record**, then **Confirm deletion**.
-2. Builder uses temporary test records. For persistent data select **Create
+2. The canvas uses temporary test records. For persistent data select **Create
    project**, **Start**, then **Open app** and enter the order in the running app.
    Stop and restart it. The order lives in `app.sqlite3` beside `app.py`.
    Renaming the script changes the database filename.

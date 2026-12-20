@@ -79,6 +79,8 @@ RU = {
     "This theme name is already in use.": "Тема с таким названием уже есть.",
     "Theme library is full.": "Библиотека тем заполнена.",
     "Invalid theme library.": "Не удалось прочитать библиотеку тем.",
+    "Reopen the project to use the latest version.": "Откройте проект заново для работы с последней версией.",
+    "Expected regular project database files.": "Ожидаются обычные файлы базы данных проекта.",
     "Library changed. Reopen My themes.": "Библиотека изменилась. Снова откройте «Мои темы».",
     "Choose a field on this page to watch.": "Выберите поле на этой странице.",
     "Field changes cannot trigger a loop.": "Уберите цикл: действие меняет поле, которое его запускает.",
