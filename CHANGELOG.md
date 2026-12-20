@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0a63 · Field change events
+
+- Run a button's actions automatically when a field changes, with the same conditions and fallback as a manual click.
+- Add `State.on_change()` for synchronous, detachable callbacks. Skip initial and repeated values.
+- Reject circular or excessive event chains. Save `neskit/31` drafts and read earlier formats.
+
 ## 0.1.0a62 · Compound button conditions
 
 - Combine up to four checks with AND or OR. Compare numbers, text and dropdown selections with constants or other fields.

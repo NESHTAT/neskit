@@ -36,6 +36,18 @@ class State(Generic[T]):
     def reset(self) -> None:
         self.set(self._default)
 
+    def on_change(self, fn: Callable[[], None]) -> Callable[[], None]:
+        """Run a synchronous action only when the value changes after binding."""
+        previous = self.get()
+
+        def changed(value: T) -> None:
+            nonlocal previous
+            if value != previous:
+                previous = value
+                fn()
+
+        return self.subscribe(changed, immediate=False)
+
     def subscribe(
         self, fn: Callable[[T], object], *, immediate: bool = True
     ) -> Callable[[], None]:

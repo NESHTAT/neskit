@@ -316,6 +316,57 @@ def test_api_builder(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_field_event_editor(page):
+    page.set_default_timeout(8000)
+    page.goto(page.url + "builder?example=blank")
+    dialog = page.get_by_role("dialog")
+    preview = page.locator(".builder-preview")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    def watch(option):
+        dialog.get_by_role("combobox", name="Also run on change").click()
+        page.get_by_role("option", name=option, exact=True).click()
+        expect(page.get_by_role("option")).to_have_count(0)
+
+    for kind in ("Checkbox", "Counter"):
+        click(kind)
+        click("Add block")
+        expect(dialog).to_be_hidden()
+    click("Action button")
+    dialog.get_by_label("Label", exact=True).fill("Track")
+    watch("2 · Reviews")
+    click("Add block")
+    expect(dialog).to_contain_text("Field changes cannot trigger a loop.")
+    watch("1 · Ready for review")
+    click("Add block")
+    expect(dialog).to_be_hidden()
+    expect(preview).to_contain_text("Reviews: 0")
+    check = preview.get_by_text("Ready for review", exact=True)
+    check.click()
+    expect(preview).to_contain_text("Reviews: 10")
+    check.click()
+    expect(preview).to_contain_text("Reviews: 20")
+    preview.get_by_role("button", name="Track").click()
+    expect(preview).to_contain_text("Reviews: 30")
+    page.locator(".builder-line").last.locator(".edit-block").click()
+    expect(dialog).to_contain_text("1 · Ready for review")
+    watch("Click only")
+    click("Apply")
+    expect(dialog).to_be_hidden()
+    check.click()
+    preview.get_by_role("button", name="Track").click()
+    expect(preview).to_contain_text("Reviews: 10")
+    with page.expect_download() as downloaded:
+        click("Save draft")
+    assert (
+        "change_uid"
+        not in json.loads(downloaded.value.path().read_bytes())["blocks"][-1]
+    )
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_compound_button(page):
     page.set_default_timeout(8000)
     page.set_viewport_size({"width": 375, "height": 812})
@@ -636,6 +687,9 @@ def test_sqlite_designer(page, tmp_path):
     page.get_by_label("Project name").fill("records")
     click("Save project")
     click("Edit project")
+    page.wait_for_url(
+        "**/builder?project=records", wait_until="domcontentloaded", timeout=15000
+    )
     expect(page.get_by_text("0 records", exact=True)).to_be_visible()
     root = tmp_path / "projects/records"
     assert not (root / "app.sqlite3").exists()
@@ -724,6 +778,7 @@ def test_formula(page):
     page.get_by_role("option", name="÷ Divide").click()
     expect(page.get_by_role("option")).to_have_count(0)
     click("Add block")
+    expect(page.get_by_role("dialog")).to_be_hidden()
     expect(preview.get_by_text("Result: —", exact=True)).to_be_visible()
     preview.get_by_role("button", name="Increment").click()
     expect(preview.get_by_text("Result: 50", exact=True)).to_be_visible()
@@ -1681,6 +1736,7 @@ def test_financial_report_preview(page):
     dialog.get_by_role("button", name="Save record").click()
     expect(dialog.get_by_role("cell", name="Rent")).to_be_visible()
     dialog.get_by_role("button", name="Close", exact=True).click()
+    expect(dialog).to_be_hidden()
     preview.get_by_role("button", name="Financial report").click()
     expect(dialog.get_by_role("cell", name="-42.50", exact=True)).to_be_visible()
     dialog.get_by_label("From", exact=True).fill("2026-03-02")
@@ -2652,9 +2708,18 @@ def test_reconnect(page):
 def test_stream(page):
     field = page.get_by_label("Message")
     field.fill("Cancel this")
+    # Cancel inside the browser as soon as the short demo stream starts.
+    # A Playwright round trip can outlast all three chunks on a busy runner.
+    page.get_by_role("button", name="Stop").evaluate("""stop => {
+        const observer = new MutationObserver(() => {
+            const status = document.querySelector('[role="status"]');
+            if (stop.disabled || status?.textContent !== 'Streaming…') return;
+            observer.disconnect();
+            stop.click();
+        });
+        observer.observe(document.body, {subtree:true, attributes:true, childList:true, characterData:true});
+    }""")
     field.press("Enter")
-    expect(page.get_by_text("Streaming…")).to_be_visible()
-    page.get_by_role("button", name="Stop").click()
     expect(page.get_by_text("Stopped")).to_be_visible()
     field.fill("Hello Neskit")
     page.get_by_role("log").evaluate("""el => {

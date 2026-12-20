@@ -38,6 +38,20 @@ def test_formula_updates_and_recovers():
         detach()
 
 
+def test_on_change_skips_initial_and_equal_values():
+    field = nk.State("A")
+    seen = []
+    detach = field.on_change(lambda: seen.append(field.get()))
+    field.set("A")
+    assert seen == []
+    field.set("B")
+    field.set("B")
+    field.reset()
+    detach()
+    field.set("C")
+    assert seen == ["B", "A"]
+
+
 def test_subscriptions():
     value = nk.State(3)
     seen = []

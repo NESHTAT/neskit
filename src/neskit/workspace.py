@@ -785,19 +785,34 @@ def dashboard(manager: Workspace) -> App:
                 target.scrollIntoView();
             }
             // A status update rebuilds the project rows, including their controls.
+            // Removing a focused node does not reliably send a blur event.
+            let tracked = null;
+            const restoreFocus = new MutationObserver(() => {
+                if (!tracked || tracked.control.isConnected) return;
+                const {key, label} = tracked;
+                tracked = null;
+                restoreFocus.disconnect();
+                if (document.activeElement !== document.body) return;
+                const row = document.querySelector(`[data-project="${CSS.escape(key)}"]`);
+                if (!row) return;
+                const actions = [...row.querySelectorAll('button,a')];
+                const next = actions.find(el => el.textContent === label)
+                    || row.querySelector('[data-run]');
+                next?.focus();
+            });
             document.addEventListener('focusin', event => {
+                restoreFocus.disconnect();
+                tracked = null;
                 const control = event.target.closest('.project-line :is(button,a)');
                 if (!control) return;
                 const key = control.closest('.project-line').dataset.project;
-                const label = control.textContent;
+                tracked = {control, key, label: control.textContent};
+                restoreFocus.observe(document.body, {subtree:true, childList:true});
                 control.addEventListener('blur', () => requestAnimationFrame(() => {
-                    if (control.isConnected || document.activeElement !== document.body) return;
-                    const row = document.querySelector(`[data-project="${CSS.escape(key)}"]`);
-                    if (!row) return;
-                    const actions = [...row.querySelectorAll('button,a')];
-                    const next = actions.find(el => el.textContent === label)
-                        || row.querySelector('[data-run]');
-                    next?.focus();
+                    if (tracked?.control === control && control.isConnected && document.activeElement !== control) {
+                        tracked = null;
+                        restoreFocus.disconnect();
+                    }
                 }), {once:true});
             });
         """)

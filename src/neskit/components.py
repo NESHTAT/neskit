@@ -66,6 +66,7 @@ def component(draft: Draft, selected: set[str]) -> Draft:
             *b.text_refs,
             b.condition_uid,
             *b.guard_refs,
+            b.change_uid,
             *(s.target for s in (*b.steps, *b.else_steps)),
         }
         if b.source:

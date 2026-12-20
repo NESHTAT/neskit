@@ -30,11 +30,12 @@ if TYPE_CHECKING:
     from .revisions import History, Revision
 
 LIMIT = 24
-VERSION = 30
+VERSION = 31
 FORMAT = f"neskit/{VERSION}"
 TABLES = ("table", "sqlite", "api")
 PAGE_LIMIT = 8
 TEXT_FIELDS = ("text_input", "select", "date_input", *SOURCES)
+CHANGE_FIELDS = (*TEXT_FIELDS, "checkbox", "switch")
 ACTIONS = {"add": "Add", "subtract": "Subtract", "set": "Set value", "reset": "Reset"}
 VISIBILITY = {"show": "Show block", "hide": "Hide block", "toggle": "Toggle visibility"}
 VISUAL_ACTIONS = {*VISIBILITY, "toggle:hidden", "show:hidden"}
@@ -328,6 +329,7 @@ class Block:
     else_steps: tuple[Step, ...] = ()
     else_message: str = ""
     rules: tuple[Rule, ...] = ()
+    change_uid: str = ""
 
     @property
     def checks(self) -> tuple[Rule, ...]:
@@ -450,7 +452,8 @@ class Block:
         elif self.text_refs:
             _check_slots(self.label, len(self.text_refs))
         if (
-            not isinstance(self.guard, str)
+            not isinstance(self.change_uid, str)
+            or not isinstance(self.guard, str)
             or not isinstance(self.rules, tuple)
             or len(self.rules) > RULE_LIMIT
             or not all(isinstance(r, Rule) for r in self.rules)
@@ -472,7 +475,7 @@ class Block:
                 for msg in (self.message, self.else_message)
             )
             or (
-                (self.steps or self.message or self.guard)
+                (self.steps or self.message or self.guard or self.change_uid)
                 and (self.kind != "action" or self.destination)
             )
         ):
@@ -848,6 +851,11 @@ class Draft:
         containers = {b.uid for b in self.blocks if b.kind == "container"}
         by_id = {b.uid: b for b in self.blocks}
         for b in self.blocks:
+            if b.change_uid and (
+                b.change_uid not in by_id
+                or by_id[b.change_uid].kind not in CHANGE_FIELDS
+            ):
+                raise ValueError("Choose a field on this page to watch.")
             for rule in b.checks:
                 rule.validate(by_id)
             for step in (*b.steps, *b.else_steps):
@@ -938,6 +946,46 @@ class Draft:
                 ):
                     raise ValueError("Set a percentage from 0 to 100")
 
+        self._check_field_events()
+
+    def _check_field_events(self) -> None:
+        """Bound cascades before subscribing; either branch can write another field."""
+        handlers: dict[str, list[Block]] = {}
+        for button in self.blocks:
+            if button.change_uid:
+                handlers.setdefault(button.change_uid, []).append(button)
+        costs: dict[str, int] = {}
+
+        def cost(uid: str, path: set[str]) -> int:
+            if uid in path:
+                raise ValueError("Field changes cannot trigger a loop.")
+            if uid in costs:
+                return costs[uid]
+            count = 0
+            for button in handlers.get(uid, []):
+                writes = (
+                    []
+                    if button.value in VISUAL_ACTIONS
+                    else [self.blocks[button.source - 1].uid]
+                )
+                writes.extend(
+                    s.target for s in button.steps if s.value not in VISIBILITY
+                )
+                fallback = [
+                    s.target for s in button.else_steps if s.value not in VISIBILITY
+                ]
+                count += 1 + max(
+                    sum(cost(target, path | {uid}) for target in branch)
+                    for branch in (writes, fallback)
+                )
+            if count > 128:
+                raise ValueError("Simplify the chain of field changes.")
+            costs[uid] = count
+            return count
+
+        for uid in handlers:
+            cost(uid, set())
+
     def reroute(self, old: str, new: str) -> "Draft":
         def rewrite(blocks: tuple[Block, ...]) -> tuple[Block, ...]:
             return tuple(
@@ -993,6 +1041,7 @@ class Draft:
             replace(
                 b,
                 uid=ids[b.uid],
+                change_uid=ids.get(b.change_uid, b.change_uid),
                 steps=tuple(
                     replace(s, target=ids.get(s.target, s.target)) for s in b.steps
                 ),
@@ -1115,6 +1164,7 @@ class Draft:
         navigate: Callable[[str], None] | None = None,
     ) -> dict[str, Dataset]:
         frames: dict[int, ui.column] = {}
+        callbacks: dict[int, Callable[[], None]] = {}
         inputs: dict[str, nk.State[str] | nk.State[bool]] = {}
         outputs: dict[int, nk.State[str]] = {}
         visible = self.visibility_targets()
@@ -1227,6 +1277,8 @@ class Draft:
                             ui.notify(message)
 
                     nk.button(block.label, switch)
+                    if block.change_uid:
+                        callbacks[i] = switch
                     decorate(index, frame)
                     return
                 if block.kind == "container":
@@ -1296,6 +1348,8 @@ class Draft:
                 )
             if block.kind == "chart" and block.source and not block.binding:
                 _bind_chart(controls[block.source], charts[i], block.points())
+            if block.change_uid:
+                values_by_uid[block.change_uid].on_change(callbacks[i])
         return current
 
 
@@ -1365,6 +1419,7 @@ def _page_body(draft: Draft, links: dict[str, tuple[Page, Block]]) -> str:
         lines.append(f"with nk.grid({draft.columns}):")
     visible = draft.visibility_targets()
     referenced = {v.condition_uid for v in blocks if v.when}
+    referenced.update(b.change_uid for b in blocks if b.change_uid)
     referenced.update(uid for b in blocks for uid in b.guard_refs)
     referenced.update(uid for b in blocks for uid in b.text_refs)
     inputs = {
@@ -1403,7 +1458,7 @@ def _page_body(draft: Draft, links: dict[str, tuple[Page, Block]]) -> str:
                 lines.append(f"{indent}    pass")
             return
         target_kind = blocks[block.source - 1].kind if block.source else ""
-        if block.steps or block.message or block.guard:
+        if block.steps or block.message or block.guard or block.change_uid:
             lines.append(f"{indent}def click_{i}():")
             positions = {b.uid: j for j, b in enumerate(blocks, 1)}
             body = indent + "    "
@@ -1451,6 +1506,8 @@ def _page_body(draft: Draft, links: dict[str, tuple[Page, Block]]) -> str:
     for root in draft.children():
         emit(root, "    " if grid else "", grid)
     for i, block in enumerate(blocks, 1):
+        if block.change_uid:
+            lines.append(f"{variables[block.change_uid]}.on_change(click_{i})")
         if block.text_refs:
             refs = ", ".join(variables[uid] for uid in block.text_refs)
             if block.kind == "formula":
@@ -1541,7 +1598,7 @@ def _items(draft: Draft) -> list[dict]:
     default_style = BlockStyle()
     for block in draft.blocks:
         item = asdict(block)
-        for key in ("guard", "else_steps", "else_message", "rules"):
+        for key in ("guard", "else_steps", "else_message", "rules", "change_uid"):
             if not item[key]:
                 item.pop(key)
         if not block.steps:
@@ -1620,6 +1677,8 @@ def restore(raw: str) -> Draft:
             if not isinstance(items, list) or len(items) > LIMIT:
                 raise ValueError
             if not all(isinstance(item, dict) for item in items):
+                raise ValueError
+            if version < 31 and any("change_uid" in item for item in items):
                 raise ValueError
             if version < 30 and any("rules" in item for item in items):
                 raise ValueError
@@ -2299,6 +2358,7 @@ def builder(
             read_steps: Callable[[], tuple[tuple[Step, ...], str]] | None = None
             read_else: Callable[[], tuple[tuple[Step, ...], str]] | None = None
             guard_field: ui.select | None = None
+            change_field: ui.select | None = None
             read_guard: Callable[[], tuple[str, tuple[Rule, ...]]] | None = None
             link: ui.select | None = None
             schema = schema_editor(value) if kind == "sqlite" else None
@@ -2426,6 +2486,29 @@ def builder(
                     caption.set_value(options[op])
                 guards = condition_options(index)
                 existing = blocks[index] if index is not None else None
+                watched = {
+                    b.uid: f"{j} · {b.label}"
+                    for j, b in enumerate(blocks, 1)
+                    if b.kind in CHANGE_FIELDS
+                }
+                if watched:
+                    change_field = (
+                        ui.select(
+                            {"": t("Click only", "Только нажатие"), **watched},
+                            label=t("Also run on change", "При изменении поля"),
+                            value=existing.change_uid if existing else "",
+                        )
+                        .props("outlined")
+                        .classes("w-full")
+                    )
+                    ui.label(
+                        t(
+                            "The button also runs when this value changes, not on page load.",
+                            "Кнопка сработает и при изменении значения, но не при открытии страницы.",
+                        )
+                    ).classes("ok-muted").bind_visibility_from(
+                        change_field, "value", backward=bool
+                    )
                 if len(guards) > 1 or any(
                     b.kind in (*SOURCES, *STRINGS) for b in blocks
                 ):
@@ -2511,6 +2594,10 @@ def builder(
                         and initially_hidden
                     )
                     mode = operation.value
+                    if change_field:
+                        change_field.set_visibility(mode != "page")
+                        if mode == "page":
+                            change_field.set_value("")
                     if guard_field:
                         guard_panel.set_visibility(mode != "page")
                     sequence_panel.set_visibility(mode != "page")
@@ -2904,6 +2991,9 @@ def builder(
                         fallback_steps,
                         fallback_message,
                         rules,
+                        change_field.value
+                        if change_field and operation and operation.value != "page"
+                        else "",
                     )
                     i = len(blocks) if index is None else index
                     new = replace(draft, blocks=(*blocks[:i], item, *blocks[i + 1 :]))
@@ -3017,6 +3107,13 @@ def builder(
                     t("Show when", "Показывать, когда")
                     + ": "
                     + condition_options(i)[item.when]
+                )
+            if item.change_uid:
+                watched_label = next(
+                    b.label for b in blocks if b.uid == item.change_uid
+                )
+                ui.icon("bolt").tooltip(
+                    t("Also run on change", "При изменении поля") + ": " + watched_label
                 )
             if item.guard:
                 names = {b.uid: b.label for b in blocks}
