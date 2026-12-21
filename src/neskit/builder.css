@@ -15,6 +15,9 @@
 .event-flow {background:#f2f5ff;border-left:3px solid #1745df;border-radius:6px;padding:12px 14px;line-height:1.6;overflow-wrap:anywhere}
 .event-step,.event-step .q-field {min-width:0}
 .event-step .q-btn {min-width:36px;min-height:36px}
+.form-field,.form-field .q-field {min-width:0}
+.form-field .q-btn {min-width:44px;min-height:44px}
+.form-field .form-lengths .q-field {flex:1 1 124px}
 .builder-heading h1 {font-size:clamp(28px,2.4vw,39px);letter-spacing:-.04em;margin:0}
 .ok-panel :is(.builder-nav,.builder-heading) .q-btn {font-size:15px;min-height:38px;padding:7px 13px;border-radius:7px}
 .ok-panel :is(.builder-nav,.builder-heading) .q-btn--outline {background:white!important;color:var(--editor-ink)!important}

@@ -1,4 +1,4 @@
-# Python API · 0.1.0a69
+# Python API · 0.1.0a70
 
 `app.navigate(path)` opens a registered page in the current tab. Use
 `nk.button("Next", lambda: app.navigate("/plan"))` with an `@app.page("/plan")`
@@ -142,8 +142,12 @@ before the state changes. Use nonblank labels. See the [examples](studio.md).
   and rejects unknown or duplicate keys and invalid values with `ValueError`.
 * `choice(options: list[str]) -> State[str]` selects the first option.
   Provide a non-empty list of unique labels.
-* `Field(label, required=True, max_length=256, validate=None)` uses a
-  synchronous validator returning a message or `None`. Maximum length 1–4096.
+* `Field(label, required=True, max_length=256, validate=None, *, hint="", default="", min_length=0, kind="text")`
+  accepts `text`, `email` or `number`. Maximum length 1–4096; minimum
+  length 0 through the maximum. A custom synchronous validator returns
+  a message or `None` and runs after the built-in checks on non-empty input,
+  including a non-empty default at construction. Lengths count Unicode code
+  points. Hints allow 120 printable characters, defaults 160.
 * `form(fields: dict[str, Field], on_submit, *, label="Submit")` delivers
   trimmed string values keyed by field name to a sync or async callback.
   An invalid submission shows the first error. Enter submits the form.

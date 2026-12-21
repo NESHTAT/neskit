@@ -34,7 +34,7 @@ Containers cannot contain other containers.
 **Duplicate** copies the entire group and reconnects internal actions and
 charts to the new blocks. It copies layout, not stored records. Removing
 a container keeps its children on the page. Exported Python uses `nk.card`
-and `nk.grid`. Drafts saved in `neskit/33` require a69 or later. Older drafts still open.
+and `nk.grid`. Drafts saved in `neskit/34` require a70 or later. Older drafts still open.
 
 ```python
 with nk.card("Weekly plan", responsive=True):
@@ -42,6 +42,26 @@ with nk.card("Weekly plan", responsive=True):
         nk.text_input("Project")
         nk.checkbox("Approved")
 ```
+
+## Visual forms { #visual-forms }
+
+Add **Form** and name it “Workshop registration”. Configure up to eight
+fields with distinct labels. For example, require a name of at least two
+characters, add an optional email address, then add a number called Seats
+with a default of `2`. Give each field a hint if needed. Set the button
+and confirmation text, then apply the changes.
+
+Try submitting a blank name on the canvas. The first invalid field receives
+focus. Correct it and press Enter. Empty optional fields skip validation.
+Number checks accept signed decimal numbers without exponents, not just
+whole numbers. Email validation checks the format, not delivery.
+
+The local Python server validates the values and shows a confirmation.
+It does not save submissions or forward them to another service. Defaults
+are part of the project and exported code; use example values only.
+To process submissions yourself, edit the `submit_…` callback in a separate
+copy of the exported Python app. `nk.form` passes trimmed strings keyed
+by position (`field_1`, `field_2`, …).
 
 ## Visual formulas
 

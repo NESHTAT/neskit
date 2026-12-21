@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a70 · Visual forms
+
+- Configure form fields, hints, defaults and built-in validation on the canvas and export to `nk.form`.
+- Save `neskit/34` drafts while retaining support for older projects.
+
 ## 0.1.0a69 · Table relationships
 
 - Inspect SQLite relationships across pages in Data manager and choose a parent display field without changing record IDs.

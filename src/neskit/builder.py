@@ -21,6 +21,7 @@ from .conditions import LIMIT as RULE_LIMIT
 from .core import _ARITHMETIC, _SLOT, _check_slots
 from .dataset import Dataset, Report, Sum, aggregate
 from .formats import DataIssue, check_columns
+from .forms import FormSpec
 from .i18n import t
 from .records_table import ParentSpec, RecordsTable, check_sum, fields, schema_editor
 from .studio import PRESETS, theme_dialog
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
     from .theme_library import ThemeLibrary
 
 LIMIT = 24
-VERSION = 33
+VERSION = 34
 FORMAT = f"neskit/{VERSION}"
 TABLES = ("table", "sqlite", "api")
 PAGE_LIMIT = 8
@@ -49,6 +50,7 @@ TOOLS = {
     "text": ("Text", "Set a target for this release.", "", ""),
     "badge": ("Badge", "In review", "", ""),
     "text_input": ("Text input", "Owner", "", "Initial text"),
+    "form": ("Form", "Registration", "", ""),
     "date_input": ("Date", "Due date", "", "Initial date (YYYY-MM-DD)"),
     "select": (
         "Dropdown",
@@ -332,6 +334,7 @@ class Block:
     rules: tuple[Rule, ...] = ()
     change_uid: str = ""
     parent_display: str = ""
+    form_spec: FormSpec | None = None
 
     @property
     def checks(self) -> tuple[Rule, ...]:
@@ -380,6 +383,10 @@ class Block:
     def __post_init__(self) -> None:
         if not isinstance(self.kind, str) or self.kind not in TOOLS:
             raise ValueError("Unknown component")
+        if (self.kind == "form" and not isinstance(self.form_spec, FormSpec)) or (
+            self.kind != "form" and self.form_spec is not None
+        ):
+            raise ValueError("Invalid form configuration")
         if not isinstance(self.when, str) or (
             self.when and not re.fullmatch(r"(on|off):[a-zA-Z0-9_-]{1,40}", self.when)
         ):
@@ -662,6 +669,14 @@ class Block:
             nk.text(self.label)
             charts[index] = nk.State(self.points())
             nk.chart(charts[index])
+        elif self.form_spec:
+            spec = self.form_spec
+            nk.title(self.label)
+            nk.form(
+                {f"field_{i}": field for i, field in enumerate(spec.fields, 1)},
+                lambda values: ui.notify(spec.success),
+                label=spec.button,
+            )
         elif self.kind in TABLES:
             tables[index].table(title=self.label)
         elif self.kind in COUNTERS:
@@ -684,6 +699,19 @@ class Block:
     def lines(
         self, index: int, target_kind: str = "", *, language: str = "en"
     ) -> list[str]:
+        if self.form_spec:
+            spec = self.form_spec
+            return [
+                f"nk.title({self.label!r})",
+                f"def submit_{index}(values):",
+                f"    ui.notify({spec.success!r})",
+                "nk.form({",
+                *(
+                    f"    'field_{i}': nk.Field({field.label!r}, required={field.required!r}, max_length={field.max_length}, hint={field.hint!r}, default={field.default!r}, min_length={field.min_length}, kind={field.kind!r}),"
+                    for i, field in enumerate(spec.fields, 1)
+                ),
+                f"}}, submit_{index}, label={spec.button!r})",
+            ]
         if self.kind == "action":
             return [f"nk.button({self.label!r}, lambda: {self.statement(target_kind)})"]
         if self.kind in TABLES:
@@ -1581,7 +1609,9 @@ def python_source(draft: Draft) -> str:
         (b.label for b in draft.blocks if b.kind in ("title", "pixel_banner")), "My app"
     )
     imports = ""
-    if any(b.message or b.else_message for p in screens for b in p.blocks):
+    if any(
+        b.message or b.else_message or b.form_spec for p in screens for b in p.blocks
+    ):
         imports += "\nfrom nicegui import ui"
     if any(b.kind == "sqlite" for p in screens for b in p.blocks):
         imports += (
@@ -1632,6 +1662,11 @@ def _items(draft: Draft) -> list[dict]:
     default_style = BlockStyle()
     for block in draft.blocks:
         item = asdict(block)
+        if block.form_spec:
+            for entry in item["form_spec"]["fields"]:
+                entry.pop("validate")
+        else:
+            item.pop("form_spec")
         for key in ("guard", "else_steps", "else_message", "rules", "change_uid"):
             if not item[key]:
                 item.pop(key)
@@ -1719,6 +1754,10 @@ def restore(raw: str) -> Draft:
                 raise ValueError
             if not all(isinstance(item, dict) for item in items):
                 raise ValueError
+            if version < 34 and any(
+                "form_spec" in item or item.get("kind") == "form" for item in items
+            ):
+                raise ValueError
             if version < 33 and any("parent_display" in item for item in items):
                 raise ValueError
             if version < 31 and any("change_uid" in item for item in items):
@@ -1801,6 +1840,25 @@ def restore(raw: str) -> Draft:
                 return tuple(Block(**item) for item in items)
             positions = {item["uid"]: i for i, item in enumerate(items, 1)}
             for item in items:
+                if "form_spec" in item:
+                    spec = item["form_spec"]
+                    if (
+                        item.get("kind") != "form"
+                        or not isinstance(spec, dict)
+                        or set(spec) != {"fields", "button", "success"}
+                        or not isinstance(spec["fields"], list)
+                        or not 1 <= len(spec["fields"]) <= 8
+                        or any(
+                            not isinstance(f, dict) or "validate" in f
+                            for f in spec["fields"]
+                        )
+                    ):
+                        raise ValueError
+                    item["form_spec"] = FormSpec(
+                        tuple(nk.Field(**f) for f in spec["fields"]),
+                        spec["button"],
+                        spec["success"],
+                    )
                 if "rules" in item:
                     if (
                         not isinstance(item["rules"], list)
@@ -1855,7 +1913,11 @@ def restore(raw: str) -> Draft:
             data.get("language", "en") if version >= 13 else "en",
             custom,
         )
-        project.links()
+        if version >= 34:
+            if len(serialize(project).encode()) > 32768:
+                raise ValueError("Draft exceeds 32 KiB")
+        else:
+            project.links()
         return project
     except (ValueError, KeyError, TypeError, RecursionError) as exc:
         raise ValueError("Invalid Neskit draft") from exc
@@ -2213,7 +2275,10 @@ def builder(
             ui.notify(t(str(exc)), type="negative")
             return False
         if len(raw.encode()) > 32768:
-            ui.notify("Draft exceeds 32 KiB", type="negative")
+            ui.notify(
+                t("Draft exceeds 32 KiB", "Размер макета превышает 32 КиБ"),
+                type="negative",
+            )
             return False
         if new != project:
             undo.append((project, active))
@@ -2222,7 +2287,7 @@ def builder(
         show(new, index, reset=reset)
         return True
 
-    def update(new: Draft) -> None:
+    def try_update(new: Draft) -> bool:
         if new != draft:
             if canvas.changes_locked(new):
                 ui.notify(
@@ -2235,8 +2300,12 @@ def builder(
                 canvas.select(
                     canvas.selected if canvas.selected in canvas.frames else ""
                 )
-                return
-            change(project.with_screen(active, new), active)
+                return False
+            return change(project.with_screen(active, new), active)
+        return True
+
+    def update(new: Draft) -> None:
+        try_update(new)
 
     def load_project(new: Draft) -> None:
         change(new, 0, reset=True)
@@ -2319,6 +2388,19 @@ def builder(
                 .classes("w-full")
             )
             text_refs = list(blocks[index].text_refs) if index is not None else []
+            read_form = None
+            if kind == "form":
+                from .form_editor import form_editor
+
+                initial_form = blocks[index].form_spec if index is not None else None
+                read_form = form_editor(
+                    initial_form
+                    or FormSpec(
+                        (nk.Field(t("Name", "Имя")),),
+                        t("Submit", "Отправить"),
+                        t("Form validated", "Проверка пройдена"),
+                    )
+                )
             if kind == "text" and any(b.kind in TEXT_FIELDS for b in blocks):
                 choices = {
                     b.uid: f"{j} · {b.label}"
@@ -3081,6 +3163,7 @@ def builder(
                         parent_display=(display_choice.value or "")
                         if display_choice and parent_choice and parent_choice.value
                         else "",
+                        form_spec=read_form() if read_form else None,
                     )
                     i = len(blocks) if index is None else index
                     new = replace(draft, blocks=(*blocks[:i], item, *blocks[i + 1 :]))
@@ -3095,8 +3178,8 @@ def builder(
                 except ValueError as exc:
                     error.set_text(t(str(exc)))
                     return
-                update(new)
-                dialog.close()
+                if try_update(new):
+                    dialog.close()
 
             with ui.row():
                 ui.button(
@@ -3468,6 +3551,7 @@ def builder(
         "text": "notes",
         "badge": "local_offer",
         "text_input": "short_text",
+        "form": "dynamic_form",
         "date_input": "calendar_today",
         "select": "list",
         "checkbox": "check_box",
