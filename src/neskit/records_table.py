@@ -2,9 +2,10 @@
 
 import hashlib
 import json
+import logging
 import re
 import sqlite3
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -17,6 +18,7 @@ from .core import State
 from .data import table
 from .dataset import NUMBER, Dataset, Sum
 from .formats import Cell, check_columns
+from .forms import FieldError
 from .i18n import ru, t
 from .storage import (
     MOVEMENT,
@@ -90,6 +92,19 @@ def parse(kind: str, value: object) -> Cell:
             pass
         raise ValueError("use YYYY-MM-DD")
     raise ValueError("enter a valid " + kind)
+
+
+def form_value(kind: str, value: str) -> object:
+    if not isinstance(value, str):
+        raise ValueError("Invalid form value")
+    if kind == "boolean":
+        token = value.strip().casefold()
+        if token in ("true", "1", "да"):
+            return True
+        if token in ("false", "0", "нет"):
+            return False
+    parse(kind, value)
+    return value
 
 
 def schema_editor(spec: str) -> Callable[[], str]:
@@ -319,6 +334,7 @@ class RecordsTable(Dataset):
             self.traded = previous.traded.copy()
         self.busy = False
         self._chart_refresh = False
+        self._table_refresh: Callable[[], Awaitable[None]] | None = None
 
     def publish_entries(self) -> None:
         rows = []
@@ -396,6 +412,34 @@ class RecordsTable(Dataset):
                 r.id: f"{r.data[label]} · {r.id[:8]}" for r in products
             }
         self.publish_entries()
+
+    async def submit_form(self, values: dict[str, str]) -> None:
+        if (
+            self.stock
+            or self.parent
+            or self.catalog
+            or values.keys() != self.schema.keys()
+        ):
+            raise ValueError("Incompatible records form")
+        if self.busy:
+            raise Conflict
+        data: dict[str, object] = {}
+        for name, value in values.items():
+            kind = self.schema[name]
+            try:
+                data[name] = form_value(kind, value)
+            except ValueError:
+                raise FieldError(name, kind) from None
+        self.busy = True
+        try:
+            await self.write(data)
+        finally:
+            self.busy = False
+        # A failed refresh must never invite a retry of the committed insert.
+        try:
+            await (self._table_refresh or self.reload)()
+        except Exception:
+            logging.getLogger(__name__).warning("Record saved; refresh failed")
 
     async def write(
         self, values: Mapping[str, object], old: Record | None = None
@@ -829,6 +873,8 @@ class RecordsTable(Dataset):
                 if selector:
                     selector.enable()
                 self.busy = False
+
+        self._table_refresh = refresh
 
         def form(old: Record | None = None) -> None:
             with ui.dialog() as dialog, ui.card().classes("ok-card w-full max-w-md"):

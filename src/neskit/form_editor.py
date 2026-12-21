@@ -18,9 +18,15 @@ class _Row:
     down: ui.button
     remove: ui.button
     read: Callable[[], Field]
+    column: ui.select
 
 
-def form_editor(initial: FormSpec) -> Callable[[], FormSpec]:
+def form_editor(
+    initial: FormSpec,
+    targets: dict[int, tuple[str, dict[str, str]]],
+    source: int,
+    columns: tuple[str, ...],
+) -> Callable[[], tuple[FormSpec, int, tuple[str, ...]]]:
     rows: list[_Row] = []
     field_title = t("Field", "Поле")
     kinds = {
@@ -35,6 +41,31 @@ def form_editor(initial: FormSpec) -> Callable[[], FormSpec]:
             .props(f"outlined dense maxlength={2 * limit}")
             .classes("w-full")
         )
+
+    def map_columns(reset: bool = False) -> None:
+        schema = targets[table.value][1] if table.value else {}
+        options = {name: f"{name} · {kind}" for name, kind in schema.items()}
+        available = list(schema)
+        mapped = {}
+        for row in rows:
+            if not reset and row.column.value in schema:
+                mapped[row] = row.column.value
+                if row.column.value in available:
+                    available.remove(row.column.value)
+        for row in rows:
+            if row not in mapped:
+                key = row.label.value.strip().casefold()
+                for name in available:
+                    if name.casefold() == key:
+                        mapped[row] = name
+                        available.remove(name)
+                        break
+        remaining = iter(available)
+        for row in rows:
+            value = mapped[row] if row in mapped else next(remaining, None)
+            row.column.set_options(options, value=value)
+            row.column.set_visibility(bool(table.value))
+        info.set_visibility(bool(table.value))
 
     def refresh() -> None:
         for i, row in enumerate(rows):
@@ -53,7 +84,7 @@ def form_editor(initial: FormSpec) -> Callable[[], FormSpec]:
             .tooltip(name)
         )
 
-    def append(field: Field) -> None:
+    def append(field: Field, saved: str = "") -> None:
         def move(delta: int) -> None:
             if row not in rows:
                 return
@@ -69,6 +100,7 @@ def form_editor(initial: FormSpec) -> Callable[[], FormSpec]:
             if len(rows) > 1 and row in rows:
                 i = rows.index(row)
                 rows.pop(i)
+                map_columns()
                 with container:
                     panel.delete()
                     refresh()
@@ -95,6 +127,15 @@ def form_editor(initial: FormSpec) -> Callable[[], FormSpec]:
                 )
                 delete = control("delete", t("Remove field", "Удалить поле"), remove)
             label = text(t("Field label", "Название поля"), field.label, 64)
+            column = (
+                ui.select(
+                    [saved] if saved else [],
+                    value=saved or None,
+                    label=t("Table column", "Столбец таблицы"),
+                )
+                .props("outlined dense")
+                .classes("w-full")
+            )
             kind = (
                 ui.select(kinds, label=t("Field type", "Тип поля"), value=field.kind)
                 .props("outlined dense")
@@ -128,7 +169,7 @@ def form_editor(initial: FormSpec) -> Callable[[], FormSpec]:
                 kind=kind.value,
             )
 
-        row = _Row(panel, title, label, up, down, delete, read_field)
+        row = _Row(panel, title, label, up, down, delete, read_field, column)
         rows.append(row)
 
     def add_field() -> None:
@@ -138,20 +179,49 @@ def form_editor(initial: FormSpec) -> Callable[[], FormSpec]:
             while (name := f"{t('Field', 'Поле')} {number}").casefold() in used:
                 number += 1
             append(Field(name))
+            map_columns()
             refresh()
             rows[-1].label.run_method("focus")
 
+    choices = {0: t("Do not save", "Не сохранять")}
+    choices.update({i: title for i, (title, _) in targets.items()})
+    table = (
+        ui.select(
+            choices,
+            value=source,
+            label=t("Save to table", "Сохранять в таблицу"),
+            on_change=lambda: map_columns(reset=True),
+        )
+        .props("outlined dense")
+        .classes("w-full")
+    )
+    if not targets:
+        ui.label(
+            t(
+                "Add an independent SQLite table on this page to save responses.",
+                "Чтобы сохранять ответы, добавьте на страницу независимую таблицу SQLite.",
+            )
+        ).classes("ok-muted text-sm")
+    info = ui.label(
+        t(
+            "Map one required field per column. The canvas uses test records; the app saves to SQLite. Success restores defaults.",
+            "Для каждого столбца выберите одно обязательное поле. На холсте записи тестовые, в приложении сохраняются в SQLite. После записи поля вернутся к начальным значениям.",
+        )
+    ).classes("ok-muted text-sm")
     container = ui.column().classes("w-full gap-2")
     add = ui.button(t("Add field", "Добавить поле"), on_click=add_field).props(
         "no-caps"
     )
     button = text(t("Button text", "Текст кнопки"), initial.button, 48)
     success = text(t("Success message", "Сообщение об успехе"), initial.success, 160)
-    for field in initial.fields:
-        append(field)
+    for i, field in enumerate(initial.fields):
+        append(field, columns[i] if i < len(columns) else "")
+    map_columns()
     refresh()
 
-    def read() -> FormSpec:
-        return FormSpec(tuple(row.read() for row in rows), button.value, success.value)
+    def read() -> tuple[FormSpec, int, tuple[str, ...]]:
+        spec = FormSpec(tuple(row.read() for row in rows), button.value, success.value)
+        names = tuple(row.column.value or "" for row in rows) if table.value else ()
+        return spec, table.value, names
 
     return read
