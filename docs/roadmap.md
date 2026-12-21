@@ -7,10 +7,22 @@ to another machine without a hosted service.
 [36 work items · CSV](downloads/roadmap.csv){ download="" .download }
 &nbsp; [Work map](#plan) · [Русский](ru/roadmap.md) · [Builder](builder.md)
 
-**Baseline · 17 December 2026 · 0.1.0a13.** Local preview with 10 starters,
-13 block types, four themes and 93 passing tests in one local run.
-**a19 update:** [SQLite tables](builder.md#sqlite) include typed forms,
-record editing and linked charts. Visual actions and business rules are next.
+**Source preview · a73.** Build a multi-page app, connect actions, import
+CSV or Excel, map a form to SQLite, and export Python and a visual draft.
+[Conditional questionnaires](builder.md#conditional-fields) are separate
+from SQLite forms. This is not a qualified Public Alpha.
+
+## Next milestone: first run { #first-run }
+
+1. [Try Workspace or install the package](quickstart.md). The same
+   package serves visual users and Python developers. A PyPI release needs
+   a separate name, licensing and release review. A desktop installer is an
+   option to evaluate, not an available download.
+2. Measure time from setup to a saved, running first app. Five minutes is a
+   target, not a measured result. Record downloads, errors and help needed.
+3. Before Alpha, verify installation on supported platforms, session isolation,
+   resource limits, accessibility, licensing, upgrades and recovery. Run
+   independent trials. Passing automated tests alone does not qualify a release.
 
 ## Product path
 
@@ -27,7 +39,7 @@ record editing and linked charts. Visual actions and business rules are next.
 report from an unfamiliar CSV without help, run the exported Python and change
 the project a week later. Record the denominator, time, errors and dropouts.
 
-## Next three versions
+## Earlier milestones and regression examples
 
 **a14 · One dataset for a table and a chart.** Use [regions.csv](downloads/regions.csv) to select `Region`
 as category, `Units` as value and `Sum` as aggregation. Expect four bars
@@ -59,7 +71,7 @@ Expand a task for acceptance criteria and links to prerequisites.
 
 ## Delivery model
 
-* Start with D01, D02, D04 and D03 in that order. Prepare Q01 trials, Q06 rights review and Q02 session boundaries in parallel. For a solo developer, limit active work to one feature and one check.
+* Prioritize first-run trials (Q01), installation checks (Q05), distribution rights (Q06) and session boundaries (Q02). The map lists acceptance criteria, not live completion status.
 * Proposed effort until Alpha: 60% user workflows, 30% reliability and 10% documentation and trials. Stop feature work for data loss or isolation failures.
 * Product owns outcomes and release decisions. SDK engineering owns Python and data semantics. UI engineering owns the editor and accessibility. A reviewer reproduces the result from a wheel. Roles can overlap; independent participants are still needed.
 * Each release needs a synthetic example, an acceptance result, SDK and browser tests, draft compatibility, clean install, EN/RU instructions, archive checks and a changelog. Record the environment, evidence and limitations in `REPORT.md`.

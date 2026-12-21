@@ -79,7 +79,11 @@
       </label>
       <div id="matches" hidden></div>
     </div>
-    {% if page.url == 'ru/roadmap/' %}
+    {% if page.url == 'ru/news/' %}
+    <a class="locale" href="{{ 'news/' | url }}" lang="en">EN</a>
+    {% elif page.url == 'news/' %}
+    <a class="locale" href="{{ 'ru/news/' | url }}" lang="ru">RU</a>
+    {% elif page.url == 'ru/roadmap/' %}
     <a class="locale" href="{{ 'roadmap/' | url }}" lang="en">EN</a>
     {% else %}
     <a class="locale" href="{{ ('ru/roadmap/' if page.url == 'roadmap/' else 'ru/') | url }}" lang="ru">RU</a>

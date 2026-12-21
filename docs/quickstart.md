@@ -1,18 +1,56 @@
 # First application
 
-Install Neskit from [source](https://github.com/NESHTAT/neskit) or a [built wheel](local.md).
-Commands below assume a POSIX shell and Python 3.12.
+**Try the visual editor.** Install [uv](https://docs.astral.sh/uv/) and Git.
+Use a trusted local machine. This is a source preview, not a PyPI release.
+The first run may download Python 3.12 and dependencies.
 
 ```bash
 git clone https://github.com/NESHTAT/neskit.git
 cd neskit
+uvx --python 3.12 --from . neskit workspace
+```
+
+Open the address printed in the terminal. Choose **Build your first app**,
+change the heading to `Book club`, then click **Increment**. Expect
+**Pages read: 1**. [Save and run the project](workspace.md#build-your-first-app)
+as `books`. Workspace stores it in `neskit-apps/books` under the current
+directory. Stop the app on its card, then press Ctrl+C in the terminal.
+Run the same `uvx` command from the same directory to reopen Workspace.
+If the port is busy, append `--port 8090`.
+
+## Choose an installation { #install }
+
+One Python package provides the SDK, CLI, Workspace and Builder. Choose
+one path below from the cloned `neskit` directory. Neither requires Node.js.
+
+**Keep the CLI available** in an isolated tool environment:
+
+```bash
+uv tool install --python 3.12 .
+neskit version
+neskit workspace
+```
+
+If `neskit` is not found, follow the PATH instructions printed by uv or
+use the `uvx` command above. `uv tool uninstall neskit` removes the tool,
+not your project directory. This install does not make `import neskit`
+available to other Python environments.
+
+**Develop in Python** in a project environment (POSIX shell):
+
+```bash
 uv venv --python 3.12
-uv pip install -e .
+uv pip install .
 source .venv/bin/activate
 neskit version
 neskit doctor
 neskit hello --open
 ```
+
+For Excel import, use `uv pip install ".[xlsx]"` instead. `data` adds
+pandas and Polars; `ai` adds HTTP clients, not a model or credentials.
+An exported `app.py` runs without Builder but needs Neskit in the Python
+environment that runs it. See [local wheel installation](local.md).
 
 Stop with Ctrl+C. `doctor` checks package versions and the selected local port.
 If another app is listening, pass `--port 8090` to both doctor and the server.
