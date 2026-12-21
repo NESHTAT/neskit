@@ -22,6 +22,7 @@ nav:
   - Handbook:
       - API reference: index.md
       - Installation and CLI: quickstart.md
+      - What's new: news.md
       - Workspace: workspace.md
       - App builder: builder.md
       - Starter gallery: gallery.md
@@ -42,4 +43,5 @@ nav:
       - Roadmap to 1.0: roadmap.md
   - Language:
       - Русский: ru.md
+      - Новости: ru/news.md
       - Карта развития: ru/roadmap.md
