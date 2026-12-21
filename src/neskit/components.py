@@ -34,7 +34,15 @@ def categories(source: Draft) -> set[str]:
         tags.add("cards")
     if kinds & {"api", "table", "sqlite", "chart"}:
         tags.add("data")
-    if kinds & {"text_input", "date_input", "select", "switch", "checkbox", "slider"}:
+    if kinds & {
+        "form",
+        "text_input",
+        "date_input",
+        "select",
+        "switch",
+        "checkbox",
+        "slider",
+    }:
         tags.add("inputs")
     if kinds & {"formula", "action", "counter"} or any(
         b.when or b.text_refs for b in source.blocks

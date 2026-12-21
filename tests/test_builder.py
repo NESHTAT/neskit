@@ -21,6 +21,7 @@ from neskit.builder import (
 )
 from neskit.components import Library, MissingBlock, component, read_component
 from neskit.conditions import Rule
+from neskit.forms import Field, FormSpec
 from neskit.layouts import order_insights, workshop
 from neskit.records_table import RecordsTable
 from neskit.storage import PARENT
@@ -52,7 +53,7 @@ def test_parent_display_contract_and_storage(stock, tmp_path):
     spec = (parent.uid, parent.value, parent.label, stock, "Name")
     assert selected.parent_spec(draft.links()) == spec
     raw = serialize(draft)
-    assert json.loads(raw)["format"] == "neskit/33"
+    assert json.loads(raw)["format"] == FORMAT
     assert restore(raw) == draft
     source = python_source(draft)
     assert f"parent={spec!r}" in source
@@ -768,6 +769,62 @@ def test_actions_keep_target_and_reject_invalid_bindings():
             restore(json.dumps(invalid))
 
 
+def test_normalized_form_size_limit():
+    spec = FormSpec(
+        tuple(Field(str(i), hint="ю" * 120, default="д" * 160) for i in range(8)),
+        "ok",
+        "Ok",
+    )
+    draft = Draft(tuple(Block("form", str(i), form_spec=spec) for i in range(6)))
+    raw = serialize(draft)
+    assert len(raw.encode()) > 32768
+    data = json.loads(raw)
+    for block in data["blocks"]:
+        for field in block["form_spec"]["fields"]:
+            for key in ("kind", "required", "min_length", "max_length"):
+                field.pop(key)
+    compact = json.dumps(data, ensure_ascii=False)
+    assert len(compact.encode()) <= 32768
+    with pytest.raises(ValueError):
+        restore(compact)
+
+
+def test_visual_form_export_and_restore():
+    literal = "' ); print('not code') #"
+    spec = FormSpec(
+        (Field("Name", hint=literal), Field("Seats", kind="number", default="2")),
+        "Check",
+        literal,
+    )
+    draft = Draft((Block("form", "Reservation", form_spec=spec),))
+    raw = serialize(draft)
+    assert restore(raw) == draft
+    assert "validate" not in raw
+    source = python_source(draft)
+    compile(source, "app.py", "exec")
+    assert "nk.form(" in source and "nk.Field(" in source
+    assert not any(
+        isinstance(n, ast.Name) and n.id == "print" for n in ast.walk(ast.parse(source))
+    )
+    with pytest.raises(ValueError):
+        restore(raw.replace(FORMAT, "neskit/33"))
+    for key, value in [
+        ("validate", None),
+        ("kind", "python"),
+        ("required", 1),
+        ("max_length", True),
+        ("unknown", "x"),
+    ]:
+        data = json.loads(raw)
+        data["blocks"][0]["form_spec"]["fields"][0][key] = value
+        with pytest.raises(ValueError):
+            restore(json.dumps(data))
+    with pytest.raises(ValueError):
+        Block("form", "Missing")
+    with pytest.raises(ValueError):
+        Block("text", "Invalid", form_spec=spec)
+
+
 def test_builder_round_trip(tmp_path):
     literal = """Title ' " ); print('not code') #"""
     blocks = (
@@ -780,6 +837,9 @@ def test_builder_round_trip(tmp_path):
                 source=list(TOOLS).index("slider") + 2 if k == "action" else 0,
                 uid=k,
                 text_refs=("slider", "counter") if k == "formula" else (),
+                form_spec=FormSpec((Field("Name"),), "Send", "OK")
+                if k == "form"
+                else None,
             )
             for k, v in TOOLS.items()
         ),

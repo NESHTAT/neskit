@@ -594,6 +594,109 @@ def test_button_branches(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_oversized_form_keeps_edits(page):
+    from neskit.builder import Block, Draft, serialize
+    from neskit.forms import Field, FormSpec
+
+    fields = tuple(Field(str(i), hint="ю" * 120, default="д" * 160) for i in range(8))
+    blocks = [
+        Block("form", str(i), form_spec=FormSpec(fields, "OK", "Done"))
+        for i in range(5)
+    ]
+    last = tuple(Field(str(i), hint="ю" * 120, default="д" * 100) for i in range(8))
+    blocks.append(Block("form", "Last", form_spec=FormSpec(last, "OK", "Done")))
+    raw = serialize(Draft(tuple(blocks)))
+    assert 32500 < len(raw.encode()) <= 32768
+    page.goto(page.url + "builder?example=blank")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    click("Load draft")
+    page.get_by_label("Paste draft JSON").fill(raw)
+    click("Restore draft")
+    expect(page.get_by_role("heading", name="Last", exact=True)).to_be_visible()
+    page.locator(".builder-line").last.locator(".edit-block").click()
+    success = page.get_by_label("Success message")
+    success.fill("я" * 160)
+    click("Apply")
+    expect(page.get_by_text("Draft exceeds 32 KiB", exact=True)).to_be_visible()
+    expect(success).to_have_value("я" * 160)
+    success.fill("OK")
+    click("Apply")
+    expect(page.get_by_role("dialog")).to_be_hidden()
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_form_editor(page):
+    page.set_default_timeout(8000)
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto(page.url + "builder?example=blank")
+    dialog = page.get_by_role("dialog")
+    rows = dialog.locator(".form-field")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    click("Form")
+    dialog.get_by_label("Label", exact=True).fill("Contact")
+    expect(rows).to_have_count(1)
+    expect(rows.first.get_by_role("button", name="Remove field")).to_be_disabled()
+    rows.first.get_by_label("Hint").fill("Your name")
+    rows.first.get_by_label("Min length").fill("2")
+    click("Add field")
+    expect(rows).to_have_count(2)
+    rows.last.get_by_label("Field label").fill("Contact email")
+    rows.last.get_by_role("combobox", name="Field type").click()
+    page.get_by_role("option", name="Email", exact=True).click()
+    rows.last.get_by_role("button", name="Move field up").click()
+    expect(rows.first.get_by_label("Field label")).to_have_value("Contact email")
+    expect(rows.last.get_by_label("Hint")).to_have_value("Your name")
+    for n in range(3, 9):
+        click("Add field")
+        expect(rows).to_have_count(n)
+    expect(rows).to_have_count(8)
+    expect(dialog.get_by_role("button", name="Add field")).to_be_disabled()
+    for n in range(7, 1, -1):
+        rows.last.get_by_role("button", name="Remove field").click()
+        expect(rows).to_have_count(n)
+    expect(rows).to_have_count(2)
+    assert dialog.locator(".ok-card").evaluate("el => el.scrollWidth <= el.clientWidth")
+    dialog.get_by_label("Button text").fill("Check contact")
+    dialog.get_by_label("Success message").fill("Contact checked")
+    rows.first.get_by_label("Default value").fill("bad")
+    click("Add block")
+    expect(dialog).to_contain_text("Invalid field default")
+    rows.first.get_by_label("Default value").fill("")
+    click("Add block")
+    expect(dialog).to_be_hidden()
+    preview = page.locator(".builder-preview")
+    preview.get_by_label("Contact email").fill("invalid")
+    preview.get_by_role("button", name="Check contact").click()
+    expect(preview).to_contain_text("Contact email: Invalid email")
+    expect(preview.get_by_label("Contact email")).to_be_focused()
+    preview.get_by_label("Contact email").fill("sample@example.test")
+    preview.get_by_label("Name", exact=True).fill("Ada")
+    preview.get_by_label("Name", exact=True).press("Enter")
+    expect(page.get_by_text("Contact checked", exact=True)).to_be_visible()
+    with page.expect_download() as downloaded:
+        click("Save draft")
+    raw = downloaded.value.path().read_text(encoding="utf-8")
+    assert "sample@example.test" not in raw
+    fields = json.loads(raw)["blocks"][-1]["form_spec"]["fields"]
+    assert fields[0]["kind"] == "email"
+    assert fields[1]["min_length"] == 2
+    assert fields[1]["hint"] == "Your name"
+    page.locator(".builder-line").last.locator(".edit-block").click()
+    expect(rows.first.get_by_label("Field label")).to_have_value("Contact email")
+    expect(rows.last.get_by_label("Hint")).to_have_value("Your name")
+    rows.first.get_by_role("button", name="Move field down").click()
+    expect(rows.first.get_by_label("Field label")).to_have_value("Name")
+    click("Apply")
+    expect(dialog).to_be_hidden()
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_event_editor_order(page):
     page.set_default_timeout(8000)
     page.set_viewport_size({"width": 375, "height": 812})
