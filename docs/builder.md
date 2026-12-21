@@ -34,7 +34,7 @@ Containers cannot contain other containers.
 **Duplicate** copies the entire group and reconnects internal actions and
 charts to the new blocks. It copies layout, not stored records. Removing
 a container keeps its children on the page. Exported Python uses `nk.card`
-and `nk.grid`. Drafts saved in `neskit/32` require a64 or later. Older drafts still open.
+and `nk.grid`. Drafts saved in `neskit/33` require a69 or later. Older drafts still open.
 
 ```python
 with nk.card("Weekly plan", responsive=True):
@@ -301,7 +301,7 @@ include movements in the record limit and check balances against the journal.
 
 Open **Clients and orders** in Builder layouts. Add two clients, open **Orders**
 and choose a client in **Add record**. Use **Filter by: Customer** to see
-that client's latest 500 orders. The form shows the first field and a short
+that client's latest 500 orders. The form shows the selected field and a short
 ID; a rename keeps the full ID intact. Refresh records after edits in another tab.
 
 To build this yourself, create SQLite tables on two pages. In the child
@@ -499,6 +499,27 @@ Reassign or remove dependent buttons before deleting their target.
 The manager writes directly to the project's `app.sqlite3`. Layout undo
 does not undo record changes. Canvas test rows stay separate. Project ZIP
 contains the design and code; use a stopped project's backup to include data.
+
+## Table relationships
+
+In **Data manager**, open **Relationships** to inspect SQLite tables across
+pages. An order can reference a customer and use a separate stock catalog.
+The diagram shows the layout without loading any records.
+
+1. Choose **Edit relationship** for the child table, such as Orders.
+2. Select an independent **Parent table** on another page. Under
+   **Parent display field**, choose a name instead of a code.
+   Click **Apply**, then save the project.
+3. Open the child records. The picker, filter and table show the chosen
+   value and a short ID. Two people with the same name remain distinct.
+
+The link always stores the full record ID. Changing just the display field
+keeps the same collection. By default the first field other than the stock
+balance is used. Before renaming or removing an explicitly selected field,
+change that selection in each dependent table. Changing the parent or the
+schema opens a separate collection; it does not migrate existing rows.
+If an imported design uses one collection for multiple tables, **Shared records**
+on each card warns that edits affect all those tables.
 
 ## Import records
 

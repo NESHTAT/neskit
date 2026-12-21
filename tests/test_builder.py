@@ -1,5 +1,7 @@
 import ast
+import asyncio
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -20,9 +22,81 @@ from neskit.builder import (
 from neskit.components import Library, MissingBlock, component, read_component
 from neskit.conditions import Rule
 from neskit.layouts import order_insights, workshop
+from neskit.records_table import RecordsTable
+from neskit.storage import PARENT
 from neskit.theme import Theme
 from neskit.theme_library import ThemeLibrary, read_theme
 from neskit.workspace import Workspace
+
+
+@pytest.mark.parametrize("stock", ["", "Balance"])
+def test_parent_display_contract_and_storage(stock, tmp_path):
+    parent = Block(
+        "sqlite", "Customers", "Code:text,Name:text,Balance:integer", stock=stock
+    )
+    child = Block("sqlite", "Orders", "Note:text", parent_uid=parent.uid)
+
+    def project(block):
+        return Draft((parent,), pages=(Page("Orders", "/orders", (block,), 1),))
+
+    old = project(child)
+    legacy = (parent.uid, parent.value, parent.label)
+    if stock:
+        legacy += (stock,)
+    assert child.parent_spec(old.links()) == legacy
+    raw = serialize(old)
+    assert "parent_display" not in raw
+    assert restore(raw.replace(FORMAT, "neskit/32")) == old
+    selected = replace(child, parent_display="Name")
+    draft = project(selected)
+    spec = (parent.uid, parent.value, parent.label, stock, "Name")
+    assert selected.parent_spec(draft.links()) == spec
+    raw = serialize(draft)
+    assert json.loads(raw)["format"] == "neskit/33"
+    assert restore(raw) == draft
+    source = python_source(draft)
+    assert f"parent={spec!r}" in source
+    compile(source, "app.py", "exec")
+    for field in ("Name", ""):
+        data = json.loads(raw)
+        data["format"] = "neskit/32"
+        data["pages"][0]["blocks"][0]["parent_display"] = field
+        with pytest.raises(ValueError):
+            restore(json.dumps(data))
+
+    async def check():
+        path = tmp_path / "records.sqlite3"
+        before = RecordsTable(child.uid, child.value, parent=legacy, path=path)
+        await before.parent.write({"Code": "C1", "Name": "Ada", "Balance": "4"})
+        await before.reload()
+        key = before.parent.entries[0].id
+        assert before.options == {key: f"C1 · {key[:8]}"}
+        await before.write({"Note": "Example", PARENT: key})
+        await before.reload()
+        after = RecordsTable(child.uid, child.value, parent=spec, path=path)
+        await after.reload()
+        assert after.bucket == before.bucket
+        assert after.parent.bucket == before.parent.bucket
+        assert after.options == {key: f"Ada · {key[:8]}"}
+        assert after.entries == before.entries
+        assert after.entries[0].data[PARENT] == key
+
+    asyncio.run(check())
+
+
+def test_parent_display_rejects_invalid_fields():
+    parent = Block("sqlite", "Items", "Name:text,Qty:integer", stock="Qty")
+    child = Block("sqlite", "Notes", "Note:text", parent_uid=parent.uid)
+    error = r"^Choose a valid parent display field\.$"
+    for field in ("Missing", "Qty"):
+        invalid = replace(child, parent_display=field)
+        page = Page("Notes", "/notes", (invalid,), 1)
+        with pytest.raises(ValueError, match=error):
+            Draft((parent,), pages=(page,)).links()
+    with pytest.raises(ValueError, match=error):
+        replace(child, parent_uid="", parent_display="Name")
+    with pytest.raises(ValueError, match=error):
+        replace(child, parent_display=None)
 
 
 def test_linked_charts_require_one_compatible_external_sqlite_source():

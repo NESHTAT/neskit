@@ -156,6 +156,7 @@ RU = {
     "Stock tracking requires an independent SQLite table.": "Для складского учёта нужна независимая таблица SQLite.",
     "Choose an integer balance field on an independent table with at least two fields.": "Укажите целочисленное поле остатка в независимой таблице минимум с двумя полями.",
     "Choose an independent parent table.": "Выберите независимую таблицу.",
+    "Choose a valid parent display field.": "Выберите существующее поле подписи родительской таблицы. Поле остатка для этого не подходит.",
     "Choose a linked record.": "Выберите связанную запись.",
     "Preview limit: 500 records": "Лимит предпросмотра: 500 записей",
     "Clients and orders": "Клиенты и заказы",

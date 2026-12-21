@@ -785,6 +785,62 @@ def test_data_manager_remote_fields(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+@pytest.mark.parametrize("browser_locale", ["en-US", "ru-RU"])
+def test_data_relationships(page, browser_locale, tmp_path):
+    ru = browser_locale == "ru-RU"
+    page.set_default_timeout(10000)
+    page.goto(page.url + "builder?example=client-orders")
+    manager = page.locator(".data-manager")
+    edge = manager.locator(".data-edge")
+    title = "Связи таблиц" if ru else "Relationships"
+    field = "Поле подписи" if ru else "Parent display field"
+    region = "Регион" if ru else "Region"
+
+    def open_map():
+        page.get_by_role(
+            "button", name="Менеджер данных" if ru else "Data manager", exact=True
+        ).click()
+        expect(edge).to_be_hidden()
+        manager.get_by_text(title, exact=True).click()
+        expect(edge).to_have_count(1)
+        expect(edge).to_be_visible()
+
+    open_map()
+    expect(edge).to_contain_text("Клиенты / Клиент" if ru else "Clients / Customer")
+    expect(edge).to_contain_text("Заказы /" if ru else "Orders /")
+    expect(edge).to_contain_text(f"{field}: {'Имя' if ru else 'Name'}")
+    page.set_viewport_size({"width": 375, "height": 812})
+    assert manager.evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert edge.evaluate("el => el.scrollWidth <= el.clientWidth")
+    edge.get_by_role(
+        "button", name="Настроить связь" if ru else "Edit relationship"
+    ).click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("combobox", name=field).click()
+    page.get_by_role("option", name=region, exact=True).click()
+    dialog.get_by_role(
+        "button", name="Применить" if ru else "Apply", exact=True
+    ).click()
+    expect(dialog).to_be_hidden()
+    open_map()
+    expect(edge).to_contain_text(f"{field}: {region}")
+    assert not list((tmp_path / "projects").rglob("*.sqlite3"))
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_catalog_relationship(page):
+    page.goto(page.url + "builder?example=order-cart&lang=en")
+    page.get_by_role("button", name="Data manager", exact=True).click()
+    manager = page.locator(".data-manager")
+    manager.get_by_text("Relationships", exact=True).click()
+    edge = manager.locator(".data-edge")
+    expect(edge).to_have_count(1)
+    expect(edge.locator(".data-target")).to_have_count(2)
+    expect(edge).to_contain_text("Parent:")
+    expect(edge).to_contain_text("Catalog:")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_import_records(page):
     page.set_default_timeout(10000)
     page.goto(page.url + "builder?example=blank")

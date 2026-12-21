@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a69 · Table relationships
+
+- Inspect SQLite relationships across pages in Data manager and choose a parent display field without changing record IDs.
+- Save `neskit/33` drafts and open earlier projects with their original display settings.
+
 ## 0.1.0a68 · Duplicate handling for SQLite imports
 
 - Preview matches by key field when importing CSV or Excel. Skip existing records or update them in place. Appending all rows remains the default.

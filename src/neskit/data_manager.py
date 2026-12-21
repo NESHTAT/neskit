@@ -42,6 +42,27 @@ def _check_import(history: History, revision: Revision) -> None:
     _database_path(history)
 
 
+def shared_tables(project: Draft) -> set[tuple[int, int]]:
+    """Detect shared collections in older or imported drafts without opening SQLite."""
+    links = project.links()
+    groups: dict[str, list[tuple[int, int]]] = {}
+    for page, screen in enumerate(project.screens()):
+        for index, block in enumerate(screen.blocks):
+            if block.kind != "sqlite":
+                continue
+            table = RecordsTable(
+                block.uid,
+                block.value,
+                parent=block.parent_spec(links),
+                catalog=block.catalog_spec(links),
+                stock=block.stock,
+                price=block.price,
+                cost=block.cost,
+            )
+            groups.setdefault(table.bucket, []).append((page, index))
+    return {entry for group in groups.values() if len(group) > 1 for entry in group}
+
+
 def data_manager(
     project: Draft,
     active: int,
@@ -51,6 +72,7 @@ def data_manager(
 ) -> None:
     pages = project.screens()
     links = project.links()
+    shared = shared_tables(project)
     ready = bool(history and revision and revision.draft == project)
 
     def schema(page: int, index: int | None = None) -> None:
@@ -108,10 +130,62 @@ def data_manager(
         records.set_visibility(False)
         listing.set_visibility(True)
 
+    def relationships(tables: list[tuple[int, int, Block]]) -> None:
+        targets = {
+            uid for _, _, b in tables for uid in (b.parent_uid, b.catalog_uid) if uid
+        }
+        with ui.expansion(
+            t("Relationships", "Связи таблиц"), icon="account_tree"
+        ).classes("data-relationships w-full"):
+            if not tables:
+                ui.label(t("No SQLite tables yet.", "Пока нет таблиц SQLite."))
+            for page, index, block in tables:
+                if block.uid in targets and not block.parent_uid:
+                    continue
+                with ui.element("div").classes("data-edge"):
+                    with ui.column().classes("gap-1"):
+                        ui.label(f"{pages[page].name} / {block.label}").classes(
+                            "text-weight-medium"
+                        )
+                        if not block.parent_uid:
+                            ui.label(t("Independent", "Независимая таблица")).classes(
+                                "ok-muted"
+                            )
+                    with ui.column().classes("gap-2"):
+                        for uid, role in (
+                            (block.parent_uid, t("Parent", "Родитель")),
+                            (block.catalog_uid, t("Catalog", "Каталог")),
+                        ):
+                            if not uid:
+                                continue
+                            owner, target = links[uid]
+                            with ui.column().classes("data-target gap-1"):
+                                ui.label(f"{role}: {owner.name} / {target.label}")
+                                if uid == block.parent_uid:
+                                    display = block.parent_display or next(
+                                        name
+                                        for name in fields(target.value)
+                                        if name != target.stock
+                                    )
+                                    ui.label(
+                                        f"{t('Parent display field', 'Поле подписи')}: {display}"
+                                    ).classes("ok-muted")
+                    ui.button(
+                        t("Edit relationship", "Настроить связь"),
+                        on_click=lambda p=page, i=index: schema(p, i),
+                    ).props("outline no-caps")
+
     def card(page: int, index: int, block: Block) -> None:
         with ui.column().classes("data-table-card w-full gap-2"):
             ui.label(f"{pages[page].name} · {index + 1}").classes("ok-muted text-sm")
             ui.label(block.label).classes("text-lg text-weight-medium")
+            if (page, index) in shared:
+                ui.label(
+                    t(
+                        "Shared records · Edits affect another table in this project.",
+                        "Общие записи · Изменения затронут другую таблицу проекта.",
+                    )
+                ).classes("text-weight-medium")
             for name, kind in fields(block.value).items():
                 with ui.row().classes("w-full justify-between gap-1"):
                     ui.label(name)
@@ -154,11 +228,16 @@ def data_manager(
                 icon="add",
                 on_click=lambda: schema(active),
             ).props("no-caps")
+            tables = [
+                (page, index, block)
+                for page, screen in enumerate(pages)
+                for index, block in enumerate(screen.blocks)
+                if block.kind == "sqlite"
+            ]
+            relationships(tables)
             with ui.element("div").classes("data-table-cards"):
-                for page, screen in enumerate(pages):
-                    for index, block in enumerate(screen.blocks):
-                        if block.kind == "sqlite":
-                            card(page, index, block)
+                for page, index, block in tables:
+                    card(page, index, block)
         records = ui.column().classes("w-full")
         records.set_visibility(False)
     dialog.on("hide", dialog.delete)

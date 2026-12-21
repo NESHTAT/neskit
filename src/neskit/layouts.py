@@ -59,6 +59,7 @@ def local_example(draft: Draft, *, russian: bool | None = None) -> Draft:
                     value=value,
                     binding=binding,
                     stock=translate_label(b.stock),
+                    parent_display=translate_label(b.parent_display),
                     price=translate_label(b.price),
                     cost=translate_label(b.cost),
                 )
