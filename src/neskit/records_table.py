@@ -75,7 +75,7 @@ def parse(kind: str, value: object) -> Cell:
         not isinstance(value, str)
         or not (text := value.strip())
         or len(text) > 80
-        or not text.isprintable()
+        or not (text.replace("\n", "") if kind == "text" else text).isprintable()
     ):
         raise ValueError("enter 1–80 characters")
     if kind == "text":
@@ -885,7 +885,9 @@ class RecordsTable(Dataset):
                     if self.catalog
                     else t("New record", "Новая запись")
                 ).classes("text-xl")
-                controls: dict[str, ui.input | ui.checkbox | ui.select] = {}
+                controls: dict[
+                    str, ui.input | ui.textarea | ui.checkbox | ui.select
+                ] = {}
                 if self.parent:
                     initial = str(old.data[PARENT]) if old else self.selected
                     controls[PARENT] = (
@@ -941,13 +943,23 @@ class RecordsTable(Dataset):
                     value = old.data[name] if old else ""
                     if kind == "boolean":
                         controls[name] = ui.checkbox(name, value=bool(value))
+                    elif kind == "text" and "\n" in str(value):
+                        controls[name] = (
+                            ui.textarea(name, value=str(value))
+                            .classes("w-full")
+                            .props("outlined dense maxlength=160")
+                        )
                     else:
                         control = (
                             ui.input(
                                 self.expense_labels.get(name, name), value=str(value)
                             )
                             .classes("w-full")
-                            .props("outlined dense maxlength=80")
+                            .props(
+                                "outlined dense maxlength=160"
+                                if kind == "text"
+                                else "outlined dense maxlength=80"
+                            )
                         )
                         if kind == "date":
                             control.props("type=date")

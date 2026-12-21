@@ -140,6 +140,15 @@ def test_sdk_compatibility():
         {"min_length": 1.0},
         {"min_length": 3, "max_length": 2},
         {"kind": "url"},
+        {"kind": "select"},
+        {"kind": "select", "options": ("ß", "SS")},
+        {"kind": "select", "options": (" x",)},
+        {"kind": "select", "options": ("a",), "min_length": 2},
+        {"kind": "select", "options": tuple(str(i) for i in range(25))},
+        {"options": ("x",)},
+        {"kind": "date", "default": "2027-02-29"},
+        {"kind": "switch", "default": "1"},
+        {"kind": "textarea", "default": "a\rb"},
         {"validate": "regex"},
         {"default": "x", "min_length": 2},
         {"default": "a@", "kind": "email"},
@@ -149,6 +158,101 @@ def test_sdk_compatibility():
 def test_invalid_field(kwargs):
     with pytest.raises(ValueError):
         Field(**{"label": "Name", **kwargs})
+
+
+def test_new_controls(monkeypatch):
+    ui, save = Mock(), Mock()
+    monkeypatch.setattr(forms, "ui", ui)
+    fields = {
+        "s": Field("S", kind="select", options=("A", "B")),
+        "d": Field("D", kind="date"),
+        "c": Field("C", kind="checkbox"),
+        "b": Field("B", kind="switch", default="true"),
+        "t": Field("T", kind="textarea", default="a\nb"),
+    }
+    forms.form(fields, save, clear_on_success=True)
+    assert fields["s"].error("a") and fields["d"].error("20280229")
+    ui.select.return_value.props.return_value.classes.return_value.value = "A"
+    ui.input.return_value.props.return_value.classes.return_value.value = "2028-02-29"
+    ui.checkbox.return_value.value = False
+    ui.switch.return_value.value = True
+    area = ui.textarea.return_value.props.return_value.classes.return_value
+    area.value = "a\r\nb\rc"
+    asyncio.run(ui.button.call_args.kwargs["on_click"]())
+    save.assert_called_once_with(
+        dict(s="A", d="2028-02-29", c="false", b="true", t="a\nb\nc")
+    )
+    area.on.assert_not_called()
+    area.set_value.assert_called_once_with("a\nb")
+    ui.checkbox.return_value.set_value.assert_called_once_with(False)
+
+
+def test_new_controls_sqlite(monkeypatch, tmp_path):
+    ui = Mock()
+    monkeypatch.setattr(forms, "ui", ui)
+    monkeypatch.setattr(forms, "t", lambda en, ru="": en)
+    schema = "S:text,D:date,C:boolean,B:boolean,T:text"
+    path = tmp_path / "app.sqlite3"
+    records = RecordsTable("demo", schema, path=path)
+    fields = {
+        "S": Field("S", kind="select", options=("A", "B")),
+        "D": Field("D", kind="date"),
+        "C": Field("C", kind="checkbox"),
+        "B": Field("B", kind="switch"),
+        "T": Field("T", kind="textarea"),
+    }
+    forms.form(fields, records.submit_form, clear_on_success=True)
+    ui.select.return_value.props.return_value.classes.return_value.value = "B"
+    ui.input.return_value.props.return_value.classes.return_value.value = "2028-02-29"
+    ui.checkbox.return_value.value = False
+    ui.switch.return_value.value = True
+    area = ui.textarea.return_value.props.return_value.classes.return_value
+    submit = ui.button.call_args.kwargs["on_click"]
+
+    async def run():
+        area.value = "a\n" + "b" * 79
+        await submit()
+        assert not path.exists()
+        area.set_value.assert_not_called()
+        area.value = "a\r\n" + "b" * 78
+        await submit()
+        reopened = RecordsTable("demo", schema, path=path)
+        await reopened.reload()
+        assert len(reopened.entries) == 1
+        assert reopened.entries[0].data == {
+            "S": "B",
+            "D": "2028-02-29",
+            "C": False,
+            "B": True,
+            "T": "a\n" + "b" * 78,
+        }
+
+    asyncio.run(run())
+
+
+def test_required_single_select_resubmit(monkeypatch):
+    ui, save = Mock(), Mock()
+    monkeypatch.setattr(forms, "ui", ui)
+    monkeypatch.setattr(forms, "t", lambda en, ru="": en)
+    field = Field("Choice", kind="select", options=("A",), default="A")
+    forms.form({"s": field}, save, clear_on_success=True)
+    control = ui.select.return_value.props.return_value.classes.return_value
+    control.props.assert_called_with("clearable")
+    submit = ui.button.call_args.kwargs["on_click"]
+    edited = control.on_value_change.call_args.args[0]
+    control.value = "A"
+    asyncio.run(submit())
+    asyncio.run(submit())
+    save.assert_called_once_with({"s": "A"})
+    control.value = None
+    edited()
+    asyncio.run(submit())
+    assert save.call_count == 1
+    control.run_method.assert_called_once_with("focus")
+    control.value = "A"
+    edited()
+    asyncio.run(submit())
+    assert save.call_count == 2
 
 
 def test_number_and_email():

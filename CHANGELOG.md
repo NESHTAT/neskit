@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a72 · More form controls
+
+- Add dropdowns, dates, checkboxes, switches and multiline text to visual forms and `nk.Field`.
+- Preserve line breaks in SQLite text, charts and backups. New drafts use `neskit/36`.
+
 ## 0.1.0a71 · Save forms to SQLite
 
 - Map form fields to a same-page SQLite table, preview with test records and reset to defaults after a successful insert.

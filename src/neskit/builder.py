@@ -39,8 +39,15 @@ if TYPE_CHECKING:
     from .theme_library import ThemeLibrary
 
 LIMIT = 24
-VERSION = 35
+VERSION = 36
 FORMAT = f"neskit/{VERSION}"
+FORM_COLUMN_TYPES = {
+    "select": "text",
+    "date": "date",
+    "checkbox": "boolean",
+    "switch": "boolean",
+    "textarea": "text",
+}
 TABLES = ("table", "sqlite", "api")
 PAGE_LIMIT = 8
 TEXT_FIELDS = ("text_input", "select", "date_input", *SOURCES)
@@ -756,7 +763,11 @@ class Block:
                 f"    ui.notify({spec.success!r})",
                 "nk.form({",
                 *(
-                    f"    {key!r}: nk.Field({field.label!r}, required={field.required!r}, max_length={field.max_length}, hint={field.hint!r}, default={field.default!r}, min_length={field.min_length}, kind={field.kind!r}),"
+                    f"    {key!r}: nk.Field({field.label!r}, required={field.required!r}, "
+                    f"max_length={field.max_length}, hint={field.hint!r}, default={field.default!r}, "
+                    f"min_length={field.min_length}, kind={field.kind!r}"
+                    + (f", options={field.options!r}" if field.options else "")
+                    + "),"
                     for key, field in zip(self.form_keys(), spec.fields, strict=True)
                 ),
                 f"}}, submit_{index}, label={spec.button!r}{reset})",
@@ -1039,6 +1050,11 @@ class Draft:
                     if not control.required:
                         raise ValueError("Make all fields required to save records.")
                     kind = schema[column]
+                    expected = FORM_COLUMN_TYPES.get(control.kind)
+                    if expected and kind != expected:
+                        raise ValueError(
+                            "Check field types and lengths against table columns."
+                        )
                     low, high = {
                         "text": (1, 80),
                         "integer": (1, 15),
@@ -1760,6 +1776,8 @@ def _items(draft: Draft) -> list[dict]:
         if block.form_spec:
             for entry in item["form_spec"]["fields"]:
                 entry.pop("validate")
+                if not entry["options"]:
+                    entry.pop("options")
         else:
             item.pop("form_spec")
         for key in ("guard", "else_steps", "else_message", "rules", "change_uid"):
@@ -1963,6 +1981,19 @@ def restore(raw: str) -> Draft:
                         )
                     ):
                         raise ValueError
+                    for entry in spec["fields"]:
+                        if version < 36 and (
+                            "options" in entry
+                            or entry.get("kind", "text")
+                            not in ("text", "email", "number")
+                        ):
+                            raise ValueError
+                        if "options" in entry:
+                            if entry.get("kind") != "select" or not isinstance(
+                                entry["options"], list
+                            ):
+                                raise ValueError
+                            entry["options"] = tuple(entry["options"])
                     item["form_spec"] = FormSpec(
                         tuple(nk.Field(**f) for f in spec["fields"]),
                         spec["button"],

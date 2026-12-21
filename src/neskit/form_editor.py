@@ -33,6 +33,11 @@ def form_editor(
         "text": t("Text", "Текст"),
         "email": t("Email", "Электронная почта"),
         "number": t("Number", "Число"),
+        "select": t("Select", "Список"),
+        "date": t("Date", "Дата"),
+        "checkbox": t("Checkbox", "Флажок"),
+        "switch": t("Switch", "Переключатель"),
+        "textarea": t("Multiline text", "Многострочный текст"),
     }
 
     def text(label: str, value: str, limit: int) -> ui.input:
@@ -143,8 +148,8 @@ def form_editor(
             )
             required = ui.checkbox(t("Required", "Обязательное"), value=field.required)
             hint = text(t("Hint", "Подсказка"), field.hint, 120)
-            default = text(t("Default value", "По умолчанию"), field.default, 160)
-            with ui.row().classes("form-lengths w-full gap-2"):
+            settings = ui.column().classes("w-full gap-2")
+            with ui.row().classes("form-lengths w-full gap-2") as lengths:
                 minimum = ui.input(
                     t("Min length", "Мин. длина"), value=str(field.min_length)
                 ).props("outlined dense inputmode=numeric")
@@ -152,7 +157,74 @@ def form_editor(
                     t("Max length", "Макс. длина"), value=str(field.max_length)
                 ).props("outlined dense inputmode=numeric")
 
+        default: ui.input | ui.textarea | ui.select | ui.checkbox
+        variants: ui.textarea | None = None
+
+        def options() -> tuple[str, ...]:
+            return (
+                tuple(s.strip() for s in variants.value.splitlines())
+                if variants
+                else ()
+            )
+
+        def update_choices() -> None:
+            if not isinstance(default, ui.select):
+                return
+            items = list(dict.fromkeys(filter(bool, options())))[:24]
+            value = default.value if default.value in items else None
+            default.set_options(items, value=value)
+
+        def configure(initial: bool = False) -> None:
+            nonlocal default, variants
+            value = field.default if initial else ""
+            lengths.set_visibility(
+                kind.value in ("text", "textarea", "email", "number")
+            )
+            if not lengths.visible and not initial:
+                minimum.set_value("0")
+                maximum.set_value("256")
+            settings.clear()
+            variants = None
+            name = t("Default value", "По умолчанию")
+            with settings:
+                if kind.value == "select":
+                    items = list(field.options) if initial else []
+                    variants = (
+                        ui.textarea(
+                            t(
+                                "Options (one per line)",
+                                "Варианты (по одному на строку)",
+                            ),
+                            value="\n".join(items),
+                        )
+                        .props("outlined dense rows=3 maxlength=3900")
+                        .classes("w-full")
+                    )
+                    default = ui.select(items, label=name, value=value or None)
+                    default.props("clearable")
+                    variants.on_value_change(update_choices)
+                elif kind.value in ("checkbox", "switch"):
+                    default = ui.checkbox(name, value=value == "true")
+                    return
+                elif kind.value == "textarea":
+                    default = ui.textarea(name, value=value).props(
+                        "rows=3 maxlength=320"
+                    )
+                elif kind.value == "date":
+                    default = ui.input(name, value=value).props("type=date stack-label")
+                else:
+                    default = text(name, value, 160)
+                    return
+                default.props("outlined dense").classes("w-full")
+
+        configure(True)
+        kind.on_value_change(lambda: configure())
+
         def read_field() -> Field:
+            items = options() if kind.value == "select" else ()
+            value = default.value or ""
+            if kind.value in ("checkbox", "switch"):
+                value = "true" if default.value else "false"
             if not all(
                 c.value.isdecimal() and len(c.value) <= 4 for c in (minimum, maximum)
             ):
@@ -164,7 +236,8 @@ def form_editor(
                 required=required.value,
                 max_length=int(maximum.value),
                 hint=hint.value,
-                default=default.value,
+                default=value,
+                options=items,
                 min_length=int(minimum.value),
                 kind=kind.value,
             )
