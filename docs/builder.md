@@ -34,7 +34,7 @@ Containers cannot contain other containers.
 **Duplicate** copies the entire group and reconnects internal actions and
 charts to the new blocks. It copies layout, not stored records. Removing
 a container keeps its children on the page. Exported Python uses `nk.card`
-and `nk.grid`. Drafts saved in `neskit/36` require a72 or later. Older drafts still open.
+and `nk.grid`. Drafts saved in `neskit/37` require a73 or later. Older drafts still open.
 
 ```python
 with nk.card("Weekly plan", responsive=True):
@@ -82,6 +82,20 @@ when required. Do not use this as a mandatory consent check. In notes, Enter
 starts a new line. Outer whitespace is trimmed; internal line breaks remain.
 Submit with the form button. The SQLite text limit is
 80 characters including line breaks.
+
+## Conditional fields { #conditional-fields }
+
+Use **Do not save** for a questionnaire. Add a switch called “Reply requested”
+and an email input called “Address”. Under **Show if** select
+`1 · Reply requested = true`. Leave the address required: submitting with the switch off now skips
+the field, while switching it on requires a valid address.
+
+To keep an input visible but make it mandatory only for some answers,
+use **Require if** instead. This replaces the static Required setting.
+Both rules can reference an earlier
+select, checkbox or switch. A hidden field cannot activate another rule.
+Hiding an answer keeps it in the current form but excludes it from submission.
+SQLite forms still need a value for every column and cannot use these rules.
 
 ## Save forms to SQLite { #form-records }
 

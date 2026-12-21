@@ -34,8 +34,19 @@ class Field:
     min_length: int = 0
     kind: str = "text"
     options: tuple[str, ...] = ()
+    visible_when: tuple[int, str] | None = None
+    required_when: tuple[int, str] | None = None
 
     def __post_init__(self) -> None:
+        for rule in (self.visible_when, self.required_when):
+            if rule is not None and not (
+                type(rule) is tuple
+                and len(rule) == 2
+                and type(rule[0]) is int
+                and rule[0] > 0
+                and _text(rule[1], 80)
+            ):
+                raise ValueError("Invalid field condition")
         if not (
             isinstance(self.label, str)
             and self.label.strip()
@@ -129,6 +140,22 @@ class Field:
         )
 
 
+def _check_conditions(fields: tuple[Field, ...]) -> None:
+    for index, field in enumerate(fields):
+        if not isinstance(field, Field):
+            raise ValueError("Invalid field configuration")
+        for rule in (field.visible_when, field.required_when):
+            if rule is None:
+                continue
+            position, expected = rule
+            if position > index:
+                raise ValueError("Condition must reference a previous field")
+            source = fields[position - 1]
+            choices = ("true", "false") if source.kind in _FLAGS else source.options
+            if expected not in choices:
+                raise ValueError("Invalid condition value or source")
+
+
 @dataclass(frozen=True)
 class FormSpec:
     fields: tuple[Field, ...]
@@ -155,6 +182,7 @@ class FormSpec:
             if key in labels:
                 raise ValueError("Duplicate field label")
             labels.add(key)
+        _check_conditions(self.fields)
 
 
 class FieldError(ValueError):
@@ -192,6 +220,9 @@ def form(
 ) -> None:
     if not fields:
         raise ValueError("Provide at least one field")
+    _check_conditions(tuple(fields.values()))
+    conditional = any(f.visible_when or f.required_when for f in fields.values())
+    hints: dict[str, Any] = {}
     controls: dict[str, Any] = {}
     for key, field in fields.items():
         control: Any
@@ -199,14 +230,16 @@ def form(
             toggle = ui.checkbox if field.kind == "checkbox" else ui.switch
             control = toggle(field.label, value=field.default == "true")
             if field.hint:
-                ui.label(field.hint).classes("text-caption")
+                hints[key] = ui.label(field.hint).classes("text-caption")
         elif field.kind == "select":
             control = ui.select(
                 list(field.options), label=field.label, value=field.default or None
             )
             control = control.props("outlined").classes("w-full")
-            if not field.required or (
-                clear_on_success and len(field.options) == 1 and field.default
+            if (
+                not field.required
+                or field.required_when
+                or (clear_on_success and len(field.options) == 1 and field.default)
             ):
                 control.props("clearable")
         else:
@@ -225,8 +258,34 @@ def form(
     pending = False
     waiting_for_edit = False
 
+    def states() -> tuple[dict[str, str], dict[str, bool]]:
+        visible: dict[int, str] = {}
+        values: dict[str, str] = {}
+        required: dict[str, bool] = {}
+
+        def matches(rule: tuple[int, str] | None, fallback: bool) -> bool:
+            return fallback if rule is None else visible.get(rule[0]) == rule[1]
+
+        for position, (key, field) in enumerate(fields.items(), 1):
+            shown = matches(field.visible_when, True)
+            if field.visible_when:
+                controls[key].set_visibility(shown)
+                if key in hints:
+                    hints[key].set_visibility(shown)
+            if shown:
+                required[key] = matches(field.required_when, field.required)
+                if field.required_when:
+                    controls[key].props["aria-required"] = (
+                        "true" if required[key] else "false"
+                    )
+                visible[position] = values[key] = field._value(controls[key].value)
+        return values, required
+
     def edited() -> None:
         nonlocal waiting_for_edit
+        if conditional:
+            states()
+            status.set_text("")
         if waiting_for_edit and not pending:
             waiting_for_edit = False
             send.enable()
@@ -238,9 +297,13 @@ def form(
         pending = True
         send.disable()
         try:
-            values = {key: fields[key]._value(c.value) for key, c in controls.items()}
-            for key, field in fields.items():
-                error = field.error(values[key])
+            values, required = states()
+            for key, value in values.items():
+                field = fields[key]
+                if not value and field.kind not in _FLAGS:
+                    error = "Required" if required[key] else None
+                else:
+                    error = field.error(value)
                 if error:
                     status.set_text(
                         f"{field.label}: {t(error) if field.validate is None else error}"
@@ -257,9 +320,11 @@ def form(
             if clear_on_success:
                 for key, field in fields.items():
                     controls[key].set_value(field._initial())
+                if conditional:
+                    states()
                 waiting_for_edit = True
         except FieldError as exc:
-            if exc.key in fields:
+            if exc.key in states()[0]:
                 status.set_text(f"{fields[exc.key].label}: {exc.message()}")
                 if clear_on_success:
                     controls[exc.key].enable()
@@ -277,8 +342,10 @@ def form(
                 send.enable()
 
     send = ui.button(label, on_click=submit).props("no-caps")
+    if conditional:
+        states()
     for key, control in controls.items():
         if fields[key].kind in _INPUTS:
             control.on("keydown.enter", submit)
-        if clear_on_success:
+        if clear_on_success or conditional:
             control.on_value_change(edited)

@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from .theme_library import ThemeLibrary
 
 LIMIT = 24
-VERSION = 36
+VERSION = 37
 FORMAT = f"neskit/{VERSION}"
 FORM_COLUMN_TYPES = {
     "select": "text",
@@ -767,6 +767,16 @@ class Block:
                     f"max_length={field.max_length}, hint={field.hint!r}, default={field.default!r}, "
                     f"min_length={field.min_length}, kind={field.kind!r}"
                     + (f", options={field.options!r}" if field.options else "")
+                    + (
+                        f", visible_when={field.visible_when!r}"
+                        if field.visible_when
+                        else ""
+                    )
+                    + (
+                        f", required_when={field.required_when!r}"
+                        if field.required_when
+                        else ""
+                    )
                     + "),"
                     for key, field in zip(self.form_keys(), spec.fields, strict=True)
                 ),
@@ -1047,6 +1057,10 @@ class Draft:
                 for column, control in zip(
                     item.form_columns, item.form_spec.fields, strict=True
                 ):
+                    if control.visible_when or control.required_when:
+                        raise ValueError(
+                            "Disconnect the SQLite table before adding field conditions."
+                        )
                     if not control.required:
                         raise ValueError("Make all fields required to save records.")
                     kind = schema[column]
@@ -1776,6 +1790,9 @@ def _items(draft: Draft) -> list[dict]:
         if block.form_spec:
             for entry in item["form_spec"]["fields"]:
                 entry.pop("validate")
+                for condition in ("visible_when", "required_when"):
+                    if entry[condition] is None:
+                        entry.pop(condition)
                 if not entry["options"]:
                     entry.pop("options")
         else:
@@ -1982,6 +1999,13 @@ def restore(raw: str) -> Draft:
                     ):
                         raise ValueError
                     for entry in spec["fields"]:
+                        for condition in ("visible_when", "required_when"):
+                            if condition in entry:
+                                if version < 37 or not isinstance(
+                                    entry[condition], list
+                                ):
+                                    raise ValueError
+                                entry[condition] = tuple(entry[condition])
                         if version < 36 and (
                             "options" in entry
                             or entry.get("kind", "text")

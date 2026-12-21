@@ -1,4 +1,4 @@
-# Python API · 0.1.0a72
+# Python API · 0.1.0a73
 
 `app.navigate(path)` opens a registered page in the current tab. Use
 `nk.button("Next", lambda: app.navigate("/plan"))` with an `@app.page("/plan")`
@@ -142,7 +142,7 @@ before the state changes. Use nonblank labels. See the [examples](studio.md).
   and rejects unknown or duplicate keys and invalid values with `ValueError`.
 * `choice(options: list[str]) -> State[str]` selects the first option.
   Provide a non-empty list of unique labels.
-* `Field(label, required=True, max_length=256, validate=None, *, hint="", default="", min_length=0, kind="text", options=())`
+* `Field(label, required=True, max_length=256, validate=None, *, hint="", default="", min_length=0, kind="text", options=(), visible_when=None, required_when=None)`
   accepts `text`, `email`, `number`, `select`, `date`, `checkbox`, `switch`
   or `textarea`. Maximum length 1–4096; minimum
   length 0 through the maximum. A custom synchronous validator returns
@@ -154,6 +154,11 @@ before the state changes. Use nonblank labels. See the [examples](studio.md).
   Dates use `YYYY-MM-DD`. Both boolean controls return `"true"` or `"false"`;
   an empty default means off. A required boolean accepts either state.
   Text areas normalize CRLF and CR to LF.
+  Each condition is a pair `(position, value)` referencing an earlier field
+  in insertion order, starting at 1. Match an exact option or `"true"` / `"false"`.
+  `required_when` overrides `required`. A hidden source never matches.
+  Hidden fields retain their local values but are not validated or passed to
+  `on_submit`. Visibility is not an access control mechanism.
 * `form(fields: dict[str, Field], on_submit, *, label="Submit", clear_on_success=False)` delivers
   trimmed string values keyed by field name to a sync or async callback.
   An invalid submission shows the first error. Enter submits from single-line

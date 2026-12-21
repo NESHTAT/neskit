@@ -730,6 +730,68 @@ def test_form_kind_defaults(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_form_conditions_follow_rows(page):
+    page.set_default_timeout(10000)
+    page.goto(page.url + "builder?example=blank")
+    dialog = page.get_by_role("dialog")
+    rows = dialog.locator(".form-field")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    def choose(row, name, value):
+        row.get_by_role("combobox", name=name, exact=True).click()
+        page.get_by_role("option", name=value, exact=True).click()
+        expect(page.get_by_role("option")).to_have_count(0)
+
+    click("Form")
+    expect(rows.first.get_by_role("combobox", name="Show if")).to_have_count(0)
+    click("Add field")
+    expect(rows).to_have_count(2)
+    rows.last.get_by_label("Field label").fill("Plan")
+    choose(rows.last, "Field type", "Select")
+    rows.last.get_by_label("Options (one per line)").fill("Free\nPro:Plus")
+    click("Add field")
+    expect(rows).to_have_count(3)
+    rows.last.get_by_role("checkbox", name="Required", exact=True).click()
+    choose(rows.last, "Show if", "2 · Plan = Pro:Plus")
+    choose(rows.last, "Require if", "2 · Plan = Pro:Plus")
+    expect(rows.nth(1).get_by_role("button", name="Remove field")).to_be_disabled()
+    expect(rows.nth(1).get_by_role("button", name="Move field down")).to_be_disabled()
+    expect(rows.last.get_by_role("button", name="Move field up")).to_be_disabled()
+    rows.nth(1).get_by_role("button", name="Move field up").click()
+    expect(rows.last).to_contain_text("1 · Plan = Pro:Plus")
+    click("Add block")
+    expect(dialog).to_be_hidden()
+    with page.expect_download() as downloaded:
+        click("Save draft")
+    draft = json.loads(downloaded.value.path().read_bytes())
+    field = draft["blocks"][-1]["form_spec"]["fields"][-1]
+    assert field["visible_when"] == [1, "Pro:Plus"]
+    assert field["required_when"] == [1, "Pro:Plus"]
+    preview = page.locator(".builder-preview")
+    follow = preview.get_by_label("Field 3", exact=True)
+    expect(follow).to_be_hidden()
+    choose(preview, "Plan", "Pro:Plus")
+    preview.get_by_label("Name", exact=True).fill("Demo")
+    click("Submit")
+    expect(follow).to_be_focused()
+    follow.fill("kept")
+    choose(preview, "Plan", "Free")
+    expect(follow).to_be_hidden()
+    click("Submit")
+    expect(page.get_by_text("Form validated", exact=True)).to_be_visible()
+    choose(preview, "Plan", "Pro:Plus")
+    expect(follow).to_have_value("kept")
+    page.locator(".builder-line").last.locator(".edit-block").click()
+    expect(rows.last).to_contain_text("1 · Plan = Pro:Plus")
+    expect(rows.first.get_by_role("button", name="Remove field")).to_be_disabled()
+    rows.first.get_by_label("Options (one per line)").fill("Free\nBasic")
+    click("Apply")
+    expect(dialog).to_contain_text("Invalid condition")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_form_editor(page):
     page.set_default_timeout(8000)
     page.set_viewport_size({"width": 375, "height": 812})

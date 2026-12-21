@@ -35,6 +35,44 @@ def registration():
     return Draft((form, table))
 
 
+def test_conditional_fields_roundtrip():
+    fields = (
+        Field("Channel", kind="select", options=("Email", "Phone")),
+        Field("Reply", kind="switch", visible_when=(1, "Email")),
+        Field(
+            "Address",
+            kind="email",
+            visible_when=(1, "Email"),
+            required_when=(2, "true"),
+        ),
+    )
+    form = Block("form", "Contact", form_spec=FormSpec(fields, "Check", "OK"))
+    draft = Draft((form,))
+    raw = serialize(draft)
+    assert restore(raw) == draft
+    with pytest.raises(ValueError):
+        restore(raw.replace(FORMAT, "neskit/36"))
+    legacy = registration()
+    assert restore(serialize(legacy).replace(FORMAT, "neskit/36")) == legacy
+    source = python_source(draft)
+    compile(source, "app.py", "exec")
+    assert (
+        "visible_when=(1, 'Email')" in source and "required_when=(2, 'true')" in source
+    )
+    for bad in (None, [], [True, "Email"], [3, "Email"], [1, "Missing"], [1, {}]):
+        data = json.loads(raw)
+        data["blocks"][0]["form_spec"]["fields"][1]["visible_when"] = bad
+        with pytest.raises(ValueError):
+            restore(json.dumps(data))
+    with pytest.raises(ValueError, match="Disconnect"):
+        Draft(
+            (
+                replace(form, source=2, form_columns=("Channel", "Reply", "Address")),
+                Block("sqlite", "Responses", "Channel:text,Reply:boolean,Address:text"),
+            )
+        )
+
+
 def test_advanced_form_export():
     draft = registration()
     raw = serialize(draft)
