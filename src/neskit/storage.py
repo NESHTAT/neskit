@@ -7,11 +7,12 @@ from collections.abc import Callable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import TypeVar
 from uuid import uuid4
 
-from .formats import Cell, records
+from .formats import Cell, Records, records
 
 T = TypeVar("T")
 PARENT = "__neskit_parent"
@@ -35,6 +36,40 @@ class Record:
     id: str
     revision: int
     data: dict[str, Cell]
+
+
+class ImportIssue(ValueError):
+    def __init__(self, code: str, row: int):
+        self.code = code
+        self.row = row
+        super().__init__(f"{code} key at row {row}")
+
+
+@dataclass(frozen=True)
+class ImportPlan:
+    actions: tuple[str, ...]
+    before: tuple[Record | None, ...]
+    path: Path
+    bucket: str
+    mode: str
+    key: str
+    kind: str
+    payloads: tuple[str, ...]
+    matches: tuple[tuple[str, int, str], ...]
+
+
+def _import_key(value: Cell, kind: str) -> object:
+    if kind == "decimal":
+        try:
+            number = Decimal(str(value))
+        except InvalidOperation as exc:
+            raise ValueError("Invalid decimal key") from exc
+        if not number.is_finite():
+            raise ValueError("Invalid decimal key")
+        return number
+    if value is None or not isinstance(value, (bool, int, str)):
+        raise ValueError("Invalid import key")
+    return type(value), value
 
 
 @dataclass(frozen=True)
@@ -122,7 +157,9 @@ class Collection:
 
         return await asyncio.to_thread(self._run, query)
 
-    async def _append_batch(self, rows: list[dict[str, Cell]]) -> None:
+    async def _append_batch(
+        self, rows: list[dict[str, Cell]], *, guard: Callable[[], None] | None = None
+    ) -> None:
         """Insert a validated standalone table import in one transaction."""
         batch = records(rows)
         if not 1 <= len(batch) <= 500 or self.name.startswith("ref:"):
@@ -130,6 +167,8 @@ class Collection:
 
         def write(db: sqlite3.Connection) -> None:
             db.execute("BEGIN IMMEDIATE")
+            if guard is not None:
+                guard()
             db.executemany(
                 "INSERT INTO neskit_records(bucket,id,revision,payload) VALUES(?,?,1,?)",
                 (
@@ -137,6 +176,119 @@ class Collection:
                     for row in batch
                 ),
             )
+            if guard is not None:
+                guard()
+
+        await asyncio.to_thread(self._run, write)
+
+    def _preview(
+        self, db: sqlite3.Connection, rows: Records, mode: str, key: str, kind: str
+    ) -> ImportPlan:
+        if (
+            not 1 <= len(rows) <= 500
+            or self.name.startswith("ref:")
+            or mode not in ("skip", "update")
+            or kind not in ("text", "integer", "decimal", "date", "boolean")
+        ):
+            raise ValueError("Invalid import batch")
+        wanted: dict[object, Record | None] = {}
+        for line, row in enumerate(rows, 2):
+            token = _import_key(row.get(key), kind)
+            if token in wanted:
+                raise ImportIssue("duplicate", line)
+            wanted[token] = None
+
+        matches: list[tuple[str, int, str]] = []
+        ambiguous: set[object] = set()
+        for ident, revision, payload in db.execute(
+            "SELECT id, revision, payload FROM neskit_records WHERE bucket=? ORDER BY seq",
+            (self.name,),
+        ):
+            data = json.loads(payload)
+            if not isinstance(data, dict):
+                raise ValueError("Invalid record")
+            token = _import_key(data.get(key), kind)
+            if token not in wanted:
+                continue
+            matches.append((ident, revision, payload))
+            if wanted[token] is None:
+                wanted[token] = Record(ident, revision, data)
+            else:
+                ambiguous.add(token)
+
+        actions: list[str] = []
+        payloads: list[str] = []
+        for line, (token, previous) in enumerate(wanted.items(), 2):
+            row = rows[line - 2]
+            payload = json.dumps(row, ensure_ascii=False, sort_keys=True)
+            payloads.append(payload)
+            if previous is None:
+                actions.append("insert")
+            elif mode == "skip":
+                actions.append("skip")
+            elif token in ambiguous:
+                raise ImportIssue("ambiguous", line)
+            elif previous.data.keys() != row.keys():
+                raise ValueError("Invalid record schema")
+            elif (
+                json.dumps(previous.data, ensure_ascii=False, sort_keys=True) == payload
+            ):
+                actions.append("unchanged")
+            else:
+                actions.append("update")
+        return ImportPlan(
+            tuple(actions),
+            tuple(wanted.values()),
+            self.path,
+            self.name,
+            mode,
+            key,
+            kind,
+            tuple(payloads),
+            tuple(matches),
+        )
+
+    async def _plan_import(
+        self, rows: Records, mode: str, key: str, kind: str
+    ) -> ImportPlan:
+        batch = records(rows)
+        return await asyncio.to_thread(
+            self._run, lambda db: self._preview(db, batch, mode, key, kind)
+        )
+
+    async def _apply_import(
+        self, plan: ImportPlan, *, guard: Callable[[], None] | None = None
+    ) -> None:
+        def write(db: sqlite3.Connection) -> None:
+            db.execute("BEGIN IMMEDIATE")
+            if guard is not None:
+                guard()
+            rows = [json.loads(payload) for payload in plan.payloads]
+            try:
+                current = self._preview(db, rows, plan.mode, plan.key, plan.kind)
+            except ValueError as error:
+                raise Conflict from error
+            if current != plan:
+                raise Conflict
+            for action, previous, payload in zip(
+                current.actions, current.before, current.payloads, strict=True
+            ):
+                if action == "insert":
+                    changed = db.execute(
+                        "INSERT INTO neskit_records(bucket,id,revision,payload) VALUES(?,?,1,?)",
+                        (self.name, uuid4().hex, payload),
+                    )
+                elif action == "update" and previous is not None:
+                    changed = db.execute(
+                        "UPDATE neskit_records SET payload=?,revision=revision+1 WHERE bucket=? AND id=? AND revision=?",
+                        (payload, self.name, previous.id, previous.revision),
+                    )
+                else:
+                    continue
+                if changed.rowcount != 1:
+                    raise Conflict
+            if guard is not None:
+                guard()
 
         await asyncio.to_thread(self._run, write)
 

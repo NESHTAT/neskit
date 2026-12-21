@@ -515,8 +515,28 @@ stock tracking, use the record forms instead.
 3. Check the first five rows. All rows must pass validation. Errors show
    the row number (header is row 1), field and expected type. Cancel and
    reopen to choose a corrected file.
-4. **Append records** adds every row in one transaction. Importing the
-   same file again adds duplicates. Existing records are never replaced.
+4. By default, **Append records** adds every row in one transaction.
+   Importing the same file again adds duplicates. To avoid this, choose
+   a key before confirming.
+
+## Import duplicates
+
+Suppose `MK-01` has five seats in the database and eight in the file.
+Under **Duplicates**, select a mode and set **Key field** to the class
+code. Matching looks through the entire table, not just the latest 500 rows.
+
+- **Skip matches** keeps the five seats and adds only new codes.
+- **Update matches** changes the seat count to eight and writes the other
+  mapped fields to the same record. Its ID and links are preserved.
+  New codes are added. Unchanged records keep their revision.
+
+Check the counts and the first five actions before selecting **Apply changes**.
+Text keys are case-sensitive; decimal keys such as `1.0` and `1.00` match.
+If a key repeats in the file, correct it or choose another field. If several
+stored records match one key, updates are blocked; skipping is still possible.
+If a match changes after preview, select **Refresh preview** and check again.
+Layout undo cannot reverse a data import. Back up the stopped project
+before a bulk update.
 
 ## SQLite records { #sqlite }
 

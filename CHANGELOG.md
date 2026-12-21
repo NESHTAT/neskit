@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a68 · Duplicate handling for SQLite imports
+
+- Preview matches by key field when importing CSV or Excel. Skip existing records or update them in place. Appending all rows remains the default.
+
 ## 0.1.0a67 · Import SQLite records
 
 - Map CSV and Excel columns to standalone table fields in Data manager.
