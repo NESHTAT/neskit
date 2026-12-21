@@ -19,6 +19,15 @@ class _Row:
     remove: ui.button
     read: Callable[[], Field]
     column: ui.select
+    values: Callable[[], tuple[str, ...]]
+    rules: tuple[ui.select, ui.select]
+    required: ui.checkbox
+
+    def depends_on(self, other: "_Row") -> bool:
+        return any(
+            rule.value and rule.value.startswith(f"{other.panel.id}:")
+            for rule in self.rules
+        )
 
 
 def form_editor(
@@ -71,15 +80,32 @@ def form_editor(
             row.column.set_options(options, value=value)
             row.column.set_visibility(bool(table.value))
         info.set_visibility(bool(table.value))
+        refresh()
 
     def refresh() -> None:
+        choices: dict[str, str] = {}
         for i, row in enumerate(rows):
             title = f"{field_title} {i + 1}"
             row.title.set_text(title)
             row.panel.props(f'aria-label="{title}"')
-            row.up.set_enabled(i > 0)
-            row.down.set_enabled(i + 1 < len(rows))
-            row.remove.set_enabled(len(rows) > 1)
+            row.up.set_enabled(i > 0 and not row.depends_on(rows[i - 1]))
+            row.down.set_enabled(i + 1 < len(rows) and not rows[i + 1].depends_on(row))
+            row.remove.set_enabled(
+                len(rows) > 1 and not any(r.depends_on(row) for r in rows)
+            )
+            row.required.set_enabled(not row.rules[1].value)
+            for rule in row.rules:
+                options = choices.copy()
+                if rule.value and rule.value not in options:
+                    options[rule.value] = t("Invalid condition", "Неверное условие")
+                rule.set_options(options, value=rule.value)
+                rule.set_visibility(
+                    bool(rule.value) or (not table.value and bool(options))
+                )
+            for value in row.values():
+                choices[f"{row.panel.id}:{value}"] = (
+                    f"{i + 1} · {row.label.value} = {value}"
+                )
         add.set_enabled(len(rows) < 8)
 
     def control(icon: str, name: str, action: Callable[[], None]) -> ui.button:
@@ -91,7 +117,7 @@ def form_editor(
 
     def append(field: Field, saved: str = "") -> None:
         def move(delta: int) -> None:
-            if row not in rows:
+            if row not in rows or not (up if delta < 0 else down).enabled:
                 return
             target = rows.index(row) + delta
             if 0 <= target < len(rows):
@@ -102,13 +128,12 @@ def form_editor(
                 label.run_method("focus")
 
         def remove() -> None:
-            if len(rows) > 1 and row in rows:
+            if delete.enabled and len(rows) > 1 and row in rows:
                 i = rows.index(row)
                 rows.pop(i)
                 map_columns()
                 with container:
                     panel.delete()
-                    refresh()
                     rows[min(i, len(rows) - 1)].label.run_method("focus")
 
         with (
@@ -147,6 +172,22 @@ def form_editor(
                 .classes("w-full")
             )
             required = ui.checkbox(t("Required", "Обязательное"), value=field.required)
+
+            def condition(name: str, saved_rule: tuple[int, str] | None) -> ui.select:
+                key = None
+                if saved_rule:
+                    position, expected = saved_rule
+                    key = f"{rows[position - 1].panel.id}:{expected}"
+                return (
+                    ui.select({key: key} if key else {}, label=name, value=key)
+                    .props("outlined dense clearable")
+                    .classes("w-full min-w-0")
+                )
+
+            show = condition(t("Show if", "Показать, если"), field.visible_when)
+            require = condition(
+                t("Require if", "Обязательно, если"), field.required_when
+            )
             hint = text(t("Hint", "Подсказка"), field.hint, 120)
             settings = ui.column().classes("w-full gap-2")
             with ui.row().classes("form-lengths w-full gap-2") as lengths:
@@ -173,6 +214,7 @@ def form_editor(
             items = list(dict.fromkeys(filter(bool, options())))[:24]
             value = default.value if default.value in items else None
             default.set_options(items, value=value)
+            refresh()
 
         def configure(initial: bool = False) -> None:
             nonlocal default, variants
@@ -219,6 +261,24 @@ def form_editor(
 
         configure(True)
         kind.on_value_change(lambda: configure())
+        kind.on_value_change(refresh)
+        label.on_value_change(refresh)
+        show.on_value_change(refresh)
+        require.on_value_change(refresh)
+
+        def values() -> tuple[str, ...]:
+            if kind.value in ("checkbox", "switch"):
+                return ("true", "false")
+            return tuple(dict.fromkeys(filter(bool, options())))[:24]
+
+        def read_rule(rule: ui.select) -> tuple[int, str] | None:
+            if not rule.value:
+                return None
+            uid, _, value = rule.value.partition(":")
+            for position, prior in enumerate(rows[: rows.index(row)], 1):
+                if str(prior.panel.id) == uid and value in prior.values():
+                    return position, value
+            raise ValueError(t("Invalid condition", "Неверное условие"))
 
         def read_field() -> Field:
             items = options() if kind.value == "select" else ()
@@ -240,9 +300,23 @@ def form_editor(
                 options=items,
                 min_length=int(minimum.value),
                 kind=kind.value,
+                visible_when=read_rule(show),
+                required_when=read_rule(require),
             )
 
-        row = _Row(panel, title, label, up, down, delete, read_field, column)
+        row = _Row(
+            panel,
+            title,
+            label,
+            up,
+            down,
+            delete,
+            read_field,
+            column,
+            values,
+            (show, require),
+            required,
+        )
         rows.append(row)
 
     def add_field() -> None:
@@ -253,7 +327,6 @@ def form_editor(
                 number += 1
             append(Field(name))
             map_columns()
-            refresh()
             rows[-1].label.run_method("focus")
 
     choices = {0: t("Do not save", "Не сохранять")}
@@ -290,7 +363,6 @@ def form_editor(
     for i, field in enumerate(initial.fields):
         append(field, columns[i] if i < len(columns) else "")
     map_columns()
-    refresh()
 
     def read() -> tuple[FormSpec, int, tuple[str, ...]]:
         spec = FormSpec(tuple(row.read() for row in rows), button.value, success.value)

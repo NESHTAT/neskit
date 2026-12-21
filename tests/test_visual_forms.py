@@ -160,6 +160,86 @@ def test_invalid_field(kwargs):
         Field(**{"label": "Name", **kwargs})
 
 
+@pytest.mark.parametrize("rule", [(True, "A"), (0, "A"), (1, True), [1, "A"]])
+def test_condition_types(rule):
+    with pytest.raises(ValueError):
+        Field("X", visible_when=rule)
+
+
+@pytest.mark.parametrize("rule", [(2, "A"), (3, "A"), (1, "a")])
+def test_condition_reference(rule):
+    fields = (Field("S", kind="select", options=("A",)), Field("X", required_when=rule))
+    with pytest.raises(ValueError):
+        FormSpec(fields, "Send", "Done")
+    with pytest.raises(ValueError):
+        forms.form(dict(enumerate(fields)), Mock())
+
+
+def test_conditional_chain(monkeypatch):
+    ui, save = Mock(), Mock()
+    monkeypatch.setattr(forms, "ui", ui)
+    monkeypatch.setattr(forms, "t", lambda en, ru="": en)
+    flag, child = ui.checkbox.return_value, ui.switch.return_value
+    text = ui.input.return_value.props.return_value.classes.return_value
+    text.props = {}
+    flag.value, child.value, text.value = False, True, ""
+    forms.form(
+        {
+            "a": Field("A", kind="checkbox"),
+            "b": Field("B", kind="switch", hint="Hint", visible_when=(1, "true")),
+            "c": Field("C", False, visible_when=(2, "true"), required_when=(1, "true")),
+        },
+        save,
+    )
+    submit = ui.button.call_args.kwargs["on_click"]
+    text.set_visibility.assert_called_with(False)
+    ui.label.return_value.classes.return_value.set_visibility.assert_called_with(False)
+    asyncio.run(submit())
+    save.assert_called_once_with({"a": "false"})
+    flag.value = True
+    flag.on_value_change.call_args.args[0]()
+    text.set_visibility.assert_called_with(True)
+    asyncio.run(submit())
+    assert save.call_count == 1
+    text.value = "kept"
+    asyncio.run(submit())
+    save.assert_called_with({"a": "true", "b": "true", "c": "kept"})
+    flag.value = False
+    asyncio.run(submit())
+    save.assert_called_with({"a": "false"})
+    assert text.value == "kept"
+
+
+def test_conditional_required_reverts_and_resets(monkeypatch):
+    ui, save = Mock(), Mock()
+    monkeypatch.setattr(forms, "ui", ui)
+    monkeypatch.setattr(forms, "t", lambda en, ru="": en)
+    plan = ui.select.return_value.props.return_value.classes.return_value
+    text = ui.input.return_value.props.return_value.classes.return_value
+    text.props = {}
+    plan.value, text.value = "Pro", ""
+    plan.set_value.side_effect = lambda value: setattr(plan, "value", value)
+    forms.form(
+        {
+            "plan": Field(
+                "Plan", kind="select", options=("Pro", "Free"), default="Pro"
+            ),
+            "note": Field("Note", required_when=(1, "Pro")),
+        },
+        save,
+        clear_on_success=True,
+    )
+    submit = ui.button.call_args.kwargs["on_click"]
+    asyncio.run(submit())
+    save.assert_not_called()
+    plan.value = "Free"
+    plan.on_value_change.call_args.args[0]()
+    assert text.props["aria-required"] == "false"
+    asyncio.run(submit())
+    save.assert_called_once_with({"plan": "Free", "note": ""})
+    assert plan.value == "Pro" and text.props["aria-required"] == "true"
+
+
 def test_new_controls(monkeypatch):
     ui, save = Mock(), Mock()
     monkeypatch.setattr(forms, "ui", ui)

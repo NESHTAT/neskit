@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a73 · Conditional form fields
+
+- Show or require follow-up fields based on earlier answers in forms without SQLite storage.
+- Export field conditions to Python and save `neskit/37` drafts.
+
 ## 0.1.0a72 · More form controls
 
 - Add dropdowns, dates, checkboxes, switches and multiline text to visual forms and `nk.Field`.

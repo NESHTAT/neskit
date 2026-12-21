@@ -13,12 +13,12 @@ Arrange components, connect buttons and preview changes in your browser.
 Export a readable Python file or start with code using `import neskit as nk`.
 Apps run locally without a Node.js server or an AI account.
 
-**Предварительная версия 0.1.0a72.** Собирайте веб-приложения на холсте
+**Предварительная версия 0.1.0a73.** Собирайте веб-приложения на холсте
 или пишите их на Python. [Как запустить первое приложение](docs/ru.md).
 
 [![Neskit Builder with a conditional project form](docs/screens/builder-rules.png)](https://neskit.neshtat.ru/builder/)
 
-**Source preview · 0.1.0a72.** For trusted local use. The API can change.
+**Source preview · 0.1.0a73.** For trusted local use. The API can change.
 Install from source; this is not a qualified Public Alpha or a PyPI release.
 
 ## Try the visual builder
@@ -93,6 +93,7 @@ fields, hints, defaults and validation rules. Test on the canvas and export
 the form to Python. Optionally [save submissions to SQLite](docs/builder.md#form-records)
 by mapping each field to a table column. Add [dropdowns, dates, checkboxes,
 switches and notes](docs/builder.md#form-fields) without writing code.
+Use [conditional fields](docs/builder.md#conditional-fields) to ask follow-up questions.
 
 ### Manage project data
 
@@ -244,7 +245,7 @@ uv pip install -e '.[test,docs,data,xlsx]' --group dev
 uv build
 .venv/bin/python tests/check_dist.py
 uv venv --python 3.12 .venv-wheel
-uv pip install --python .venv-wheel/bin/python dist/neskit-0.1.0a72-py3-none-any.whl
+uv pip install --python .venv-wheel/bin/python dist/neskit-0.1.0a73-py3-none-any.whl
 uv pip check --python .venv-wheel/bin/python
 .venv-wheel/bin/python -I benchmarks/inventory.py
 .venv/bin/python tests/wheel_smoke.py
