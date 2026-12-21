@@ -75,6 +75,15 @@
 .data-manager :is(.q-table__container,.q-field,.nicegui-column) {max-width:100%;min-width:0}
 .data-table-cards {width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}
 .data-table-card {min-width:0;padding:16px;border:1px solid var(--ok-border);border-radius:12px}
+.data-relationships {min-width:0;border:1px solid var(--ok-border);border-radius:12px}
+.data-relationships .q-expansion-item__content {padding:0 12px 12px}
+.data-edge {display:grid;width:100%;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--ok-border)}
+.data-edge > * {min-width:0;overflow-wrap:anywhere}
+.data-target {border-left:2px solid #1745df;padding-left:12px}
+@media (max-width:680px) {
+  .data-edge {grid-template-columns:minmax(0,1fr);gap:8px}
+  .data-edge > .q-btn {justify-self:start;max-width:100%}
+}
 .ok-panel .theme-buttons .q-btn {padding:8px;font-size:14px}
 .q-dialog .theme-library {width:760px;max-width:94vw;overflow-wrap:anywhere;gap:12px}
 .theme-library .q-field,.theme-library .q-uploader {max-width:100%;min-width:0}

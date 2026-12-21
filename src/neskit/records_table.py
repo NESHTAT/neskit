@@ -38,6 +38,9 @@ TYPES = {
     "boolean": "Yes / No",
 }
 KEY = "__record_id"
+ParentSpec = (
+    tuple[str, str, str] | tuple[str, str, str, str] | tuple[str, str, str, str, str]
+)
 
 
 def fields(spec: str) -> dict[str, str]:
@@ -155,7 +158,7 @@ class RecordsTable(Dataset):
         *,
         path: Path | None = None,
         previous: Dataset | None = None,
-        parent: tuple[str, str, str] | tuple[str, str, str, str] | None = None,
+        parent: ParentSpec | None = None,
         stock: str = "",
         price: str = "",
         cost: str = "",
@@ -173,6 +176,7 @@ class RecordsTable(Dataset):
         self.previews = previews
         self.options: dict[str, str] = {}
         self.parent_label = ""
+        self.parent_display = ""
         self.selected: str | None = None
         self.bucket = hashlib.sha256(identity).hexdigest()
         self.stock = stock
@@ -209,8 +213,16 @@ class RecordsTable(Dataset):
                 spec_parent,
                 path=path,
                 previous=parent_preview,
-                stock=parent[3] if len(parent) == 4 else "",
+                stock=parent[3] if len(parent) >= 4 else "",
             )
+            if len(parent) == 5:
+                self.parent_display = parent[4]
+                if (
+                    not isinstance(self.parent_display, str)
+                    or self.parent_display not in self.parent.schema
+                    or self.parent_display == self.parent.stock
+                ):
+                    raise ValueError("Choose a valid parent display field.")
             if PARENT in self.schema:
                 raise ValueError("Reserved link field")
             self.parent_label = label[:64].strip() or "ID"
@@ -362,7 +374,9 @@ class RecordsTable(Dataset):
                 parents.extend(
                     await self.parent.store.by_ids(ids - {r.id for r in parents})
                 )
-            field = next(c for c in self.parent.columns if c != self.parent.stock)
+            field = self.parent_display or next(
+                c for c in self.parent.columns if c != self.parent.stock
+            )
             self.options = {r.id: f"{r.data[field]} · {r.id[:8]}" for r in parents}
         if self.catalog:
             if self.catalog.store:

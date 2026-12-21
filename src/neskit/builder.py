@@ -22,7 +22,7 @@ from .core import _ARITHMETIC, _SLOT, _check_slots
 from .dataset import Dataset, Report, Sum, aggregate
 from .formats import DataIssue, check_columns
 from .i18n import t
-from .records_table import RecordsTable, check_sum, fields, schema_editor
+from .records_table import ParentSpec, RecordsTable, check_sum, fields, schema_editor
 from .studio import PRESETS, theme_dialog
 
 if TYPE_CHECKING:
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from .theme_library import ThemeLibrary
 
 LIMIT = 24
-VERSION = 32
+VERSION = 33
 FORMAT = f"neskit/{VERSION}"
 TABLES = ("table", "sqlite", "api")
 PAGE_LIMIT = 8
@@ -331,6 +331,7 @@ class Block:
     else_message: str = ""
     rules: tuple[Rule, ...] = ()
     change_uid: str = ""
+    parent_display: str = ""
 
     @property
     def checks(self) -> tuple[Rule, ...]:
@@ -360,10 +361,18 @@ class Block:
 
     def parent_spec(
         self, links: dict[str, tuple["Page", "Block"]]
-    ) -> tuple[str, str, str] | tuple[str, str, str, str] | None:
+    ) -> ParentSpec | None:
         if not self.parent_uid:
             return None
         parent = links[self.parent_uid][1]
+        if self.parent_display:
+            return (
+                parent.uid,
+                parent.value,
+                parent.label,
+                parent.stock,
+                self.parent_display,
+            )
         if parent.stock:
             return parent.uid, parent.value, parent.label, parent.stock
         return parent.uid, parent.value, parent.label
@@ -402,6 +411,10 @@ class Block:
             )
         ):
             raise ValueError("Invalid parent table")
+        if not isinstance(self.parent_display, str) or (
+            self.parent_display and not self.parent_uid
+        ):
+            raise ValueError("Choose a valid parent display field.")
         if not isinstance(self.linked_uid, str) or (
             self.linked_uid
             and (
@@ -1642,6 +1655,8 @@ def _items(draft: Draft) -> list[dict]:
             item.pop("stock")
         if not block.parent_uid:
             item.pop("parent_uid")
+        if not block.parent_display:
+            item.pop("parent_display")
         if not block.linked_uid:
             item.pop("linked_uid")
         if block.kind != "api":
@@ -1703,6 +1718,8 @@ def restore(raw: str) -> Draft:
             if not isinstance(items, list) or len(items) > LIMIT:
                 raise ValueError
             if not all(isinstance(item, dict) for item in items):
+                raise ValueError
+            if version < 33 and any("parent_display" in item for item in items):
                 raise ValueError
             if version < 31 and any("change_uid" in item for item in items):
                 raise ValueError
@@ -2396,6 +2413,7 @@ def builder(
             link: ui.select | None = None
             schema = schema_editor(value) if kind == "sqlite" else None
             parent_choice = None
+            display_choice: ui.select | None = None
             catalog_choice = None
             price_field = None
             cost_field = None
@@ -2415,12 +2433,15 @@ def builder(
                         "Введите имя целочисленного поля для поступлений и продаж. Откроется отдельная коллекция с нулевыми остатками.",
                     )
                 ).classes("ok-muted text-sm")
-                choices = {
-                    b.uid: f"{p.name} / {b.label}"
+                parents = {
+                    b.uid: (p, b)
                     for n, p in enumerate(project.screens())
                     if n != active
                     for b in p.blocks
                     if b.kind == "sqlite" and not b.parent_uid
+                }
+                choices = {
+                    uid: f"{p.name} / {b.label}" for uid, (p, b) in parents.items()
                 }
                 if choices:
                     parent_choice = (
@@ -2434,10 +2455,40 @@ def builder(
                         .props("outlined dense clearable")
                         .classes("w-full")
                     )
+                    display_choice = (
+                        ui.select({}, label=t("Parent display field", "Поле подписи"))
+                        .props("outlined dense")
+                        .classes("w-full")
+                    )
+
+                    def display_fields(uid: str | None, selected: str = "") -> None:
+                        assert display_choice is not None
+                        display_choice.set_visibility(bool(uid))
+                        options = {
+                            "": t(
+                                "Automatic · first field", "Автоматически · первое поле"
+                            )
+                        }
+                        if uid in parents:
+                            target = parents[uid][1]
+                            options.update(
+                                {
+                                    name: name
+                                    for name in fields(target.value)
+                                    if name != target.stock
+                                }
+                            )
+                        display_choice.set_options(options, value=selected)
+
+                    display_fields(
+                        parent_choice.value,
+                        blocks[index].parent_display if index is not None else "",
+                    )
+                    parent_choice.on_value_change(lambda e: display_fields(e.value))
                     ui.label(
                         t(
-                            "Uses the first field as the label. Changing the link or parent schema opens a separate collection.",
-                            "Подпись берётся из первого поля. При смене связи или схемы справочника открывается отдельная коллекция.",
+                            "Changing the display field keeps links by ID. Changing the parent or its schema opens a separate collection.",
+                            "Смена подписи сохраняет связи по ID. При смене родителя или его схемы открывается отдельная коллекция.",
                         )
                     ).classes("ok-muted text-sm")
                 catalogs = {
@@ -3026,6 +3077,9 @@ def builder(
                         rules,
                         change_field.value
                         if change_field and operation and operation.value != "page"
+                        else "",
+                        parent_display=(display_choice.value or "")
+                        if display_choice and parent_choice and parent_choice.value
                         else "",
                     )
                     i = len(blocks) if index is None else index
