@@ -9,18 +9,37 @@ from .builder import Block, Draft
 from .i18n import t
 from .record_import import import_dialog
 from .records_table import TYPES, RecordsTable, fields
-from .revisions import History, Revision
+from .revisions import History, Revision, _read
 
 
 def database(history: History, revision: Revision) -> Path:
     if history.open() != revision:
         raise ValueError("Reopen the project to use the latest version.")
+    return _database_path(history)
+
+
+def _database_path(history: History) -> Path:
     path = history.script.with_suffix(".sqlite3")
     for suffix in ("", "-wal", "-shm", "-journal"):
         file = path.with_name(path.name + suffix)
         if file.is_symlink() or (file.exists() and not file.is_file()):
             raise ValueError("Expected regular project database files.")
     return path
+
+
+def _check_import(history: History, revision: Revision) -> None:
+    # Also runs in the SQLite worker. Never recover or migrate the project here.
+    if (
+        history.directory.resolve() != history.directory
+        or history.folder.is_symlink()
+        or history.pending.exists()
+        or history.pending.is_symlink()
+        or _read(history.design) != revision.raw
+        or _read(history._file(revision.number)) != revision.raw
+        or history._file(revision.number + 1).exists()
+    ):
+        raise ValueError("Reopen the project to use the latest version.")
+    _database_path(history)
 
 
 def data_manager(
@@ -60,7 +79,7 @@ def data_manager(
         with records:
 
             def check_import() -> None:
-                database(history, revision)
+                _check_import(history, revision)
 
             def refresh() -> None:
                 back()
@@ -70,7 +89,7 @@ def data_manager(
                 ui.button(t("All tables", "Все таблицы"), on_click=back).props(
                     "outline no-caps"
                 )
-                if not table.stock and not table.parent:
+                if not table.stock and not table.parent and not table.catalog:
                     ui.button(
                         t("Import CSV / Excel", "Импорт CSV / Excel"),
                         icon="upload_file",

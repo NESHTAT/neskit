@@ -66,6 +66,10 @@
 .q-dialog .record-import {width:620px;max-width:95vw;overflow-wrap:anywhere;gap:12px}
 .record-import :is(.q-field,.q-uploader,.nicegui-column) {max-width:100%;min-width:0}
 .import-scroll {width:100%;overflow-x:auto}
+.import-options {width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px}
+.import-scroll:focus-visible {outline:2px solid var(--ok-primary);outline-offset:2px}
+.import-sample td {white-space:pre-wrap;vertical-align:top}
+.import-sample .import-after {font-weight:600}
 .import-sample {width:100%;border-collapse:collapse;text-align:left}
 .import-sample :is(th,td) {min-width:100px;padding:8px;border-bottom:1px solid var(--ok-border)}
 .data-manager :is(.q-table__container,.q-field,.nicegui-column) {max-width:100%;min-width:0}

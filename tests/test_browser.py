@@ -828,6 +828,52 @@ def test_import_records(page):
     expect(manager.get_by_role("cell", name="4", exact=True)).to_be_visible()
     expect(page.locator(".builder-preview")).to_contain_text("0 records")
 
+    def choose(label, option):
+        dialog.get_by_role("combobox", name=label).click()
+        page.get_by_role("option", name=option, exact=True).click()
+
+    def upload(rows):
+        click("Import CSV / Excel", manager)
+        dialog.locator("input[type=file]").set_input_files(
+            {
+                "name": "matches.csv",
+                "mimeType": "text/csv",
+                "buffer": b"Customer,Region,Units\n" + rows,
+            }
+        )
+        expect(dialog).to_contain_text("Rows to append")
+
+    upload(b"Demo One,West,9\nDemo Two,East,4\nDemo Three,West,7\n")
+    apply = dialog.get_by_role("button", name="Apply changes", exact=True)
+    sample = dialog.locator(".import-sample")
+    choose("Duplicates", "Skip matches")
+    expect(apply).to_be_disabled()
+    choose("Key field", "Region")
+    expect(dialog).to_contain_text("Row 4 · Region: Duplicate key in the file.")
+    expect(apply).to_be_disabled()
+    choose("Key field", "Customer")
+    expect(dialog).to_contain_text("Skip: 2")
+    expect(sample).to_contain_text("Skip")
+    choose("Duplicates", "Update matches")
+    expect(dialog).to_contain_text("Insert: 1 · Skip: 0 · Update: 1 · Unchanged: 1")
+    expect(sample).to_contain_text("Before: 3")
+    expect(sample).to_contain_text("After: 9")
+    expect(sample).to_contain_text("Unchanged")
+    assert dialog.evaluate("el=>el.scrollWidth<=el.clientWidth")
+    apply.click()
+    expect(dialog).to_be_hidden()
+    expect(manager).to_contain_text("3 records")
+    expect(manager.get_by_role("cell", name="9", exact=True)).to_be_visible()
+
+    upload(b"Demo One,West,88\nDemo Four,North,15\n")
+    choose("Duplicates", "Skip matches")
+    choose("Key field", "Customer")
+    expect(dialog).to_contain_text("Insert: 1 · Skip: 1")
+    apply.click()
+    expect(dialog).to_be_hidden()
+    expect(manager).to_contain_text("4 records")
+    expect(manager.get_by_role("cell", name="88", exact=True)).to_have_count(0)
+
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_data_manager(page, tmp_path):

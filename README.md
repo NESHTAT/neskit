@@ -13,12 +13,12 @@ Arrange components, connect buttons and preview changes in your browser.
 Export a readable Python file or start with code using `import neskit as nk`.
 Apps run locally without a Node.js server or an AI account.
 
-**Предварительная версия 0.1.0a67.** Собирайте веб-приложения на холсте
+**Предварительная версия 0.1.0a68.** Собирайте веб-приложения на холсте
 или пишите их на Python. [Как запустить первое приложение](docs/ru.md).
 
 [![Neskit Builder with a conditional project form](docs/screens/builder-rules.png)](https://neskit.neshtat.ru/builder/)
 
-**Source preview · 0.1.0a67.** For trusted local use. The API can change.
+**Source preview · 0.1.0a68.** For trusted local use. The API can change.
 Install from source; this is not a qualified Public Alpha or a PyPI release.
 
 ## Try the visual builder
@@ -93,6 +93,8 @@ tables across pages. Save the project in Workspace to edit its persistent
 records without starting the app. Canvas test rows stay separate.
 [Import CSV or Excel](docs/builder.md#import-records) into a standalone table
 after matching columns and checking a preview.
+Choose a [key field](docs/builder.md#import-duplicates) to skip or update
+matching records instead of appending duplicates.
 
 ### Design a theme
 
@@ -232,7 +234,7 @@ uv pip install -e '.[test,docs,data,xlsx]' --group dev
 uv build
 .venv/bin/python tests/check_dist.py
 uv venv --python 3.12 .venv-wheel
-uv pip install --python .venv-wheel/bin/python dist/neskit-0.1.0a67-py3-none-any.whl
+uv pip install --python .venv-wheel/bin/python dist/neskit-0.1.0a68-py3-none-any.whl
 uv pip check --python .venv-wheel/bin/python
 .venv-wheel/bin/python -I benchmarks/inventory.py
 .venv/bin/python tests/wheel_smoke.py
