@@ -769,6 +769,71 @@ def test_actions_keep_target_and_reject_invalid_bindings():
             restore(json.dumps(invalid))
 
 
+def test_form_table_dependencies_and_export():
+    table = Block("sqlite", "Orders", "Customer:text,Units:integer")
+    spec = FormSpec((Field("Seats", kind="number"), Field("Name")), "Save", "Saved")
+    form = Block(
+        "form", "Book", source=2, form_spec=spec, form_columns=("Units", "Customer")
+    )
+    draft = Draft((form, table))
+    raw = serialize(draft)
+    assert restore(raw) == draft
+    assert json.loads(raw)["blocks"][0]["source"] == table.uid
+    with pytest.raises(ValueError):
+        restore(raw.replace(FORMAT, "neskit/34"))
+    detached = replace(form, source=0, form_columns=())
+    old = Draft((detached,))
+    assert restore(serialize(old).replace(FORMAT, "neskit/34")) == old
+    assert "submit_form" not in python_source(old)
+    source = python_source(draft)
+    compile(source, "app.py", "exec")
+    assert "await data_2.submit_form(values)" in source
+    assert "'Units': nk.Field('Seats'" in source
+    assert "clear_on_success=True" in source
+    assert draft.reorder(1, 0).blocks[1].source == 1
+    with pytest.raises(ValueError):
+        draft.reorder(1, None)
+    with pytest.raises(MissingBlock):
+        component(draft, {form.uid})
+    pair = component(draft, {form.uid, table.uid})
+    assert pair.blocks[0].source == 2 and pair.blocks[1].uid != table.uid
+    pasted, _ = draft.paste_group(draft, frozenset({form.uid, table.uid}), 2)
+    assert pasted.blocks[2].source == 4
+    for bad_field in (
+        Field("Mail", kind="email"),
+        Field("Count", default="1.5"),
+        Field("Code", min_length=16),
+    ):
+        invalid = replace(spec, fields=(bad_field, Field("Name")))
+        with pytest.raises(ValueError):
+            Draft((replace(form, form_spec=invalid), table))
+    for bad in (
+        replace(table, stock="Units"),
+        replace(table, value="Customer:text,Count:integer"),
+        Block("text", "x"),
+    ):
+        with pytest.raises(ValueError):
+            Draft((form, bad))
+    for columns in (
+        ("Units", "Units"),
+        ("Units", "Missing"),
+        ("Units",),
+        ("", "Units"),
+    ):
+        with pytest.raises(ValueError):
+            Draft((replace(form, form_columns=columns), table))
+    with pytest.raises(ValueError):
+        Draft(
+            (
+                replace(
+                    form,
+                    form_spec=replace(spec, fields=(Field("A", False), Field("B"))),
+                ),
+                table,
+            )
+        )
+
+
 def test_normalized_form_size_limit():
     spec = FormSpec(
         tuple(Field(str(i), hint="ю" * 120, default="д" * 160) for i in range(8)),

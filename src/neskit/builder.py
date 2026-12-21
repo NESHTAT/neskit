@@ -23,7 +23,14 @@ from .dataset import Dataset, Report, Sum, aggregate
 from .formats import DataIssue, check_columns
 from .forms import FormSpec
 from .i18n import t
-from .records_table import ParentSpec, RecordsTable, check_sum, fields, schema_editor
+from .records_table import (
+    ParentSpec,
+    RecordsTable,
+    check_sum,
+    fields,
+    form_value,
+    schema_editor,
+)
 from .studio import PRESETS, theme_dialog
 
 if TYPE_CHECKING:
@@ -32,7 +39,7 @@ if TYPE_CHECKING:
     from .theme_library import ThemeLibrary
 
 LIMIT = 24
-VERSION = 34
+VERSION = 35
 FORMAT = f"neskit/{VERSION}"
 TABLES = ("table", "sqlite", "api")
 PAGE_LIMIT = 8
@@ -335,6 +342,19 @@ class Block:
     change_uid: str = ""
     parent_display: str = ""
     form_spec: FormSpec | None = None
+    form_columns: tuple[str, ...] = ()
+
+    @property
+    def form_target(self) -> bool:
+        return self.kind == "sqlite" and not (
+            self.parent_uid or self.stock or self.catalog_uid
+        )
+
+    def form_keys(self) -> tuple[str, ...]:
+        assert self.form_spec
+        return self.form_columns or tuple(
+            f"field_{i}" for i in range(1, len(self.form_spec.fields) + 1)
+        )
 
     @property
     def checks(self) -> tuple[Rule, ...]:
@@ -439,9 +459,23 @@ class Block:
         if (
             type(self.source) is not int
             or self.source < 0
-            or (self.source and self.kind not in ("chart", "action"))
+            or (self.source and self.kind not in ("chart", "action", "form"))
         ):
             raise ValueError("Invalid source")
+        if (
+            not isinstance(self.form_columns, tuple)
+            or any(not isinstance(c, str) or not c for c in self.form_columns)
+            or bool(self.form_columns) != (self.kind == "form" and bool(self.source))
+            or (
+                self.form_columns
+                and (
+                    not self.form_spec
+                    or len(self.form_columns) != len(self.form_spec.fields)
+                )
+            )
+            or (self.kind == "form" and self.binding)
+        ):
+            raise ValueError("Map each table column exactly once.")
         for text, limit in (
             (self.label, 160),
             (self.value, 360 if self.kind == "sqlite" else 160),
@@ -672,10 +706,19 @@ class Block:
         elif self.form_spec:
             spec = self.form_spec
             nk.title(self.label)
+
+            async def submit(values: dict[str, str]) -> None:
+                if self.source:
+                    target = tables[self.source]
+                    assert isinstance(target, RecordsTable)
+                    await target.submit_form(values)
+                ui.notify(spec.success)
+
             nk.form(
-                {f"field_{i}": field for i, field in enumerate(spec.fields, 1)},
-                lambda values: ui.notify(spec.success),
+                dict(zip(self.form_keys(), spec.fields, strict=True)),
+                submit,
                 label=spec.button,
+                clear_on_success=bool(self.source),
             )
         elif self.kind in TABLES:
             tables[index].table(title=self.label)
@@ -701,16 +744,22 @@ class Block:
     ) -> list[str]:
         if self.form_spec:
             spec = self.form_spec
+            reset = ", clear_on_success=True" if self.source else ""
             return [
                 f"nk.title({self.label!r})",
-                f"def submit_{index}(values):",
+                f"{'async ' if self.source else ''}def submit_{index}(values):",
+                *(
+                    [f"    await data_{self.source}.submit_form(values)"]
+                    if self.source
+                    else []
+                ),
                 f"    ui.notify({spec.success!r})",
                 "nk.form({",
                 *(
-                    f"    'field_{i}': nk.Field({field.label!r}, required={field.required!r}, max_length={field.max_length}, hint={field.hint!r}, default={field.default!r}, min_length={field.min_length}, kind={field.kind!r}),"
-                    for i, field in enumerate(spec.fields, 1)
+                    f"    {key!r}: nk.Field({field.label!r}, required={field.required!r}, max_length={field.max_length}, hint={field.hint!r}, default={field.default!r}, min_length={field.min_length}, kind={field.kind!r}),"
+                    for key, field in zip(self.form_keys(), spec.fields, strict=True)
                 ),
-                f"}}, submit_{index}, label={spec.button!r})",
+                f"}}, submit_{index}, label={spec.button!r}{reset})",
             ]
         if self.kind == "action":
             return [f"nk.button({self.label!r}, lambda: {self.statement(target_kind)})"]
@@ -971,6 +1020,50 @@ class Draft:
             if item.container_uid and item.container_uid not in containers:
                 raise ValueError("Select a container on this page.")
             if item.linked_uid:
+                continue
+            if item.kind == "form" and item.source:
+                if (
+                    item.source > len(self.blocks)
+                    or not self.blocks[item.source - 1].form_target
+                ):
+                    raise ValueError("Choose an independent SQLite table on this page.")
+                schema = fields(self.blocks[item.source - 1].value)
+                if len(schema) != len(item.form_columns) or set(schema) != set(
+                    item.form_columns
+                ):
+                    raise ValueError("Map each table column exactly once.")
+                assert item.form_spec
+                for column, control in zip(
+                    item.form_columns, item.form_spec.fields, strict=True
+                ):
+                    if not control.required:
+                        raise ValueError("Make all fields required to save records.")
+                    kind = schema[column]
+                    low, high = {
+                        "text": (1, 80),
+                        "integer": (1, 15),
+                        "decimal": (1, 24),
+                        "boolean": (1, 5),
+                        "date": (10, 10),
+                    }[kind]
+                    if (
+                        control.kind == "email"
+                        and (kind != "text" or control.max_length < 5)
+                        or control.kind == "number"
+                        and kind in ("date", "boolean")
+                        or control.min_length > high
+                        or control.max_length < low
+                    ):
+                        raise ValueError(
+                            "Check field types and lengths against table columns."
+                        )
+                    if control.default:
+                        try:
+                            form_value(kind, control.default)
+                        except ValueError as exc:
+                            raise ValueError(
+                                "A default value does not fit its table column."
+                            ) from exc
                 continue
             if item.binding:
                 if item.source > len(self.blocks):
@@ -1662,6 +1755,8 @@ def _items(draft: Draft) -> list[dict]:
     default_style = BlockStyle()
     for block in draft.blocks:
         item = asdict(block)
+        if not block.form_columns:
+            item.pop("form_columns")
         if block.form_spec:
             for entry in item["form_spec"]["fields"]:
                 entry.pop("validate")
@@ -1754,6 +1849,12 @@ def restore(raw: str) -> Draft:
                 raise ValueError
             if not all(isinstance(item, dict) for item in items):
                 raise ValueError
+            if version < 35 and any(
+                "form_columns" in item
+                or (item.get("kind") == "form" and item.get("source") is not None)
+                for item in items
+            ):
+                raise ValueError
             if version < 34 and any(
                 "form_spec" in item or item.get("kind") == "form" for item in items
             ):
@@ -1840,6 +1941,14 @@ def restore(raw: str) -> Draft:
                 return tuple(Block(**item) for item in items)
             positions = {item["uid"]: i for i, item in enumerate(items, 1)}
             for item in items:
+                if "form_columns" in item:
+                    if (
+                        item.get("kind") != "form"
+                        or not isinstance(item["form_columns"], list)
+                        or not item["form_columns"]
+                    ):
+                        raise ValueError
+                    item["form_columns"] = tuple(item["form_columns"])
                 if "form_spec" in item:
                     spec = item["form_spec"]
                     if (
@@ -2399,7 +2508,14 @@ def builder(
                         (nk.Field(t("Name", "Имя")),),
                         t("Submit", "Отправить"),
                         t("Form validated", "Проверка пройдена"),
-                    )
+                    ),
+                    {
+                        i: (f"{i} · {b.label}", fields(b.value))
+                        for i, b in enumerate(blocks, 1)
+                        if b.form_target
+                    },
+                    blocks[index].source if index is not None else 0,
+                    blocks[index].form_columns if index is not None else (),
                 )
             if kind == "text" and any(b.kind in TEXT_FIELDS for b in blocks):
                 choices = {
@@ -3126,6 +3242,10 @@ def builder(
                     fallback_steps, fallback_message = (
                         read_else() if guard and read_else else ((), "")
                     )
+                    form_spec = None
+                    form_columns: tuple[str, ...] = ()
+                    if read_form:
+                        form_spec, source, form_columns = read_form()
                     item = Block(
                         kind,
                         text,
@@ -3163,7 +3283,8 @@ def builder(
                         parent_display=(display_choice.value or "")
                         if display_choice and parent_choice and parent_choice.value
                         else "",
-                        form_spec=read_form() if read_form else None,
+                        form_spec=form_spec,
+                        form_columns=form_columns,
                     )
                     i = len(blocks) if index is None else index
                     new = replace(draft, blocks=(*blocks[:i], item, *blocks[i + 1 :]))
@@ -3303,7 +3424,11 @@ def builder(
                     t("Open page", "Перейти на страницу") + ": " + item.destination
                 )
             elif item.source:
-                relation = "Target" if item.kind == "action" else "Source"
+                relation = (
+                    t("Target", "Назначение")
+                    if item.kind in ("action", "form")
+                    else t("Source", "Источник")
+                )
                 ui.icon("link").tooltip(f"{relation}: {blocks[item.source - 1].label}")
             elif item.linked_uid:
                 owner, table = project.links()[item.linked_uid]

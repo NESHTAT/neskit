@@ -1,9 +1,94 @@
-from unittest.mock import Mock
+import asyncio
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from neskit import forms
 from neskit.forms import Field, FormSpec
+from neskit.records_table import RecordsTable
+
+
+def test_form_sqlite_types_and_failure(tmp_path):
+    async def run():
+        path = tmp_path / "app.sqlite3"
+        schema = "Name:text,Units:integer,Amount:decimal,Day:date,Active:boolean"
+        records = RecordsTable("orders", schema, path=path)
+        values = {
+            "Units": "2",
+            "Day": "2028-02-29",
+            "Active": "нет",
+            "Name": " Demo ",
+            "Amount": "3.50",
+        }
+        for key, bad in [
+            ("Name", "x" * 81),
+            ("Day", "2027-02-29"),
+            ("Units", "1.5"),
+            ("Active", "unknown"),
+            ("Amount", "NaN"),
+        ]:
+            with pytest.raises(forms.FieldError) as error:
+                await records.submit_form({**values, key: bad})
+            assert error.value.key == key
+        assert not path.exists()
+        await records.submit_form(values)
+        reopened = RecordsTable("orders", schema, path=path)
+        await reopened.reload()
+        assert len(reopened.entries) == 1
+        assert reopened.entries[0].data == {
+            "Units": 2,
+            "Day": "2028-02-29",
+            "Active": False,
+            "Name": "Demo",
+            "Amount": "3.50",
+        }
+        reopened.write = AsyncMock(side_effect=OSError)
+        with pytest.raises(OSError):
+            await reopened.submit_form(values)
+        assert not reopened.busy
+        await reopened.reload()
+        assert reopened.entries == records.entries
+
+    asyncio.run(run())
+
+
+def test_records_form(monkeypatch):
+    records = RecordsTable("demo", "Active:boolean")
+    ui = Mock()
+    monkeypatch.setattr(forms, "ui", ui)
+    monkeypatch.setattr(forms, "t", lambda en, ru="": en)
+    control = ui.input.return_value.props.return_value.classes.return_value
+
+    async def save(values):
+        assert control.disable.called
+        await submit()
+        await records.submit_form(values)
+
+    forms.form({"Active": Field("Active", default="0")}, save, clear_on_success=True)
+    submit = ui.button.call_args.kwargs["on_click"]
+    control.value = "maybe"
+    asyncio.run(submit())
+    control.run_method.assert_called_once_with("focus")
+    control.set_value.assert_not_called()
+    assert not records.entries
+    control.value = "ДА"
+    asyncio.run(submit())
+    assert len(records.entries) == 1
+    assert records.view.get()[0]["Active"] is True
+    control.set_value.assert_called_once_with("0")
+    control.value = "0"
+    asyncio.run(submit())
+    assert len(records.entries) == 1
+    control.value = "1"
+    control.on_value_change.call_args.args[0]()
+    asyncio.run(submit())
+    assert len(records.entries) == 2
+    records.reload = AsyncMock(side_effect=RuntimeError("internal"))
+    asyncio.run(records.submit_form({"Active": "нет"}))
+    assert records.entries[0].data["Active"] is False
+    with pytest.raises(ValueError):
+        asyncio.run(records.submit_form({"Active": "1", "extra": "2"}))
+    assert len(records.entries) == 3
 
 
 def test_unicode_length(monkeypatch):

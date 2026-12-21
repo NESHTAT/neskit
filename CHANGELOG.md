@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a71 · Save forms to SQLite
+
+- Map form fields to a same-page SQLite table, preview with test records and reset to defaults after a successful insert.
+- Save `neskit/35` drafts. Earlier forms stay validation-only unless explicitly linked.
+
 ## 0.1.0a70 · Visual forms
 
 - Configure form fields, hints, defaults and built-in validation on the canvas and export to `nk.form`.

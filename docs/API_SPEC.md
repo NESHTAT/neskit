@@ -1,4 +1,4 @@
-# Python API · 0.1.0a70
+# Python API · 0.1.0a71
 
 `app.navigate(path)` opens a registered page in the current tab. Use
 `nk.button("Next", lambda: app.navigate("/plan"))` with an `@app.page("/plan")`
@@ -148,9 +148,12 @@ before the state changes. Use nonblank labels. See the [examples](studio.md).
   a message or `None` and runs after the built-in checks on non-empty input,
   including a non-empty default at construction. Lengths count Unicode code
   points. Hints allow 120 printable characters, defaults 160.
-* `form(fields: dict[str, Field], on_submit, *, label="Submit")` delivers
+* `form(fields: dict[str, Field], on_submit, *, label="Submit", clear_on_success=False)` delivers
   trimmed string values keyed by field name to a sync or async callback.
   An invalid submission shows the first error. Enter submits the form.
+  With `clear_on_success=True`, controls return to their defaults after the
+  callback completes successfully. Edit a field to enable the next submission.
+  A failed submission preserves the input.
 
 ## Data
 

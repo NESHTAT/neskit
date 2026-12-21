@@ -357,7 +357,7 @@ class Canvas:
             (
                 b
                 for b in self.draft.blocks
-                if (b.binding or b.kind == "action")
+                if (b.binding or b.kind in ("action", "form"))
                 and b.source == i + 1
                 or b.condition_uid == self.draft.blocks[i].uid
                 or self.draft.blocks[i].uid in b.guard_refs

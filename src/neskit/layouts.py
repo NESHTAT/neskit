@@ -60,6 +60,7 @@ def local_example(draft: Draft, *, russian: bool | None = None) -> Draft:
                     binding=binding,
                     stock=translate_label(b.stock),
                     parent_display=translate_label(b.parent_display),
+                    form_columns=tuple(translate_label(c) for c in b.form_columns),
                     price=translate_label(b.price),
                     cost=translate_label(b.cost),
                 )

@@ -102,11 +102,38 @@ class FormSpec:
             labels.add(key)
 
 
+class FieldError(ValueError):
+    """A destination rejected this input before saving."""
+
+    def __init__(self, key: str, kind: str):
+        self.key = key
+        self.kind = kind
+        super().__init__("Invalid field value")
+
+    def message(self) -> str:
+        return {
+            "integer": t(
+                "Enter a whole number (up to 14 digits)",
+                "Введите целое число до 14 цифр",
+            ),
+            "decimal": t("Enter a decimal number", "Введите десятичное число"),
+            "date": t("Use YYYY-MM-DD", "Используйте ГГГГ-ММ-ДД"),
+            "boolean": t("Use true, false, 1 or 0", "Введите да, нет, 1 или 0"),
+        }.get(
+            self.kind,
+            t(
+                "Enter 1–80 printable characters",
+                "Введите от 1 до 80 печатных символов",
+            ),
+        )
+
+
 def form(
     fields: dict[str, Field],
     on_submit: Callable[[dict[str, str]], None | Awaitable[None]],
     *,
     label: str = "Submit",
+    clear_on_success: bool = False,
 ) -> None:
     if not fields:
         raise ValueError("Provide at least one field")
@@ -123,10 +150,17 @@ def form(
         controls[key] = control
     status = ui.label().props('role="alert"')
     pending = False
+    waiting_for_edit = False
+
+    def edited() -> None:
+        nonlocal waiting_for_edit
+        if waiting_for_edit and not pending:
+            waiting_for_edit = False
+            send.enable()
 
     async def submit() -> None:
-        nonlocal pending
-        if pending:
+        nonlocal pending, waiting_for_edit
+        if pending or waiting_for_edit:
             return
         pending = True
         send.disable()
@@ -141,15 +175,36 @@ def form(
                     controls[key].run_method("focus")
                     return
             status.set_text("")
+            if clear_on_success:
+                for control in controls.values():
+                    control.disable()
             result = on_submit(values)
             if inspect.isawaitable(result):
                 await result
+            if clear_on_success:
+                for key, field in fields.items():
+                    controls[key].set_value(field.default)
+                waiting_for_edit = True
+        except FieldError as exc:
+            if exc.key in fields:
+                status.set_text(f"{fields[exc.key].label}: {exc.message()}")
+                if clear_on_success:
+                    controls[exc.key].enable()
+                controls[exc.key].run_method("focus")
+            else:
+                status.set_text(t("Submission failed", "Не удалось отправить форму"))
         except Exception:
             status.set_text(t("Submission failed", "Не удалось отправить форму"))
         finally:
+            if clear_on_success:
+                for control in controls.values():
+                    control.enable()
             pending = False
-            send.enable()
+            if not waiting_for_edit:
+                send.enable()
 
     send = ui.button(label, on_click=submit).props("no-caps")
     for control in controls.values():
         control.on("keydown.enter", submit)
+        if clear_on_success:
+            control.on_value_change(edited)

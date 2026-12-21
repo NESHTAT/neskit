@@ -34,7 +34,7 @@ Containers cannot contain other containers.
 **Duplicate** copies the entire group and reconnects internal actions and
 charts to the new blocks. It copies layout, not stored records. Removing
 a container keeps its children on the page. Exported Python uses `nk.card`
-and `nk.grid`. Drafts saved in `neskit/34` require a70 or later. Older drafts still open.
+and `nk.grid`. Drafts saved in `neskit/35` require a71 or later. Older drafts still open.
 
 ```python
 with nk.card("Weekly plan", responsive=True):
@@ -56,12 +56,35 @@ focus. Correct it and press Enter. Empty optional fields skip validation.
 Number checks accept signed decimal numbers without exponents, not just
 whole numbers. Email validation checks the format, not delivery.
 
-The local Python server validates the values and shows a confirmation.
+With **Do not save** selected, the local Python server validates the values and shows a confirmation.
 It does not save submissions or forward them to another service. Defaults
 are part of the project and exported code; use example values only.
 To process submissions yourself, edit the `submit_…` callback in a separate
 copy of the exported Python app. `nk.form` passes trimmed strings keyed
 by position (`field_1`, `field_2`, …).
+
+## Save forms to SQLite { #form-records }
+
+1. Add a **SQLite table** named Bookings with `Name:text` and `Seats:integer`.
+   Use an independent table on the same page, without a parent, stock tracking
+   or a catalog.
+2. Add a **Form** with two required fields, Guest and Places. Set Places to
+   Number with a default of `2`. Under **Save to table**, select Bookings.
+   Check **Table column** for each field: Guest maps to Name, Places to Seats.
+   Map every column once. The exported callback now receives column names
+   as keys instead of `field_1`, `field_2`.
+3. Try `1.5` for Places. The integer column rejects it without clearing
+   the form. Enter `3` instead. A new row appears and the fields return
+   to their defaults. **On the canvas these are test rows only.**
+4. Save the project and run the app. Each successful submission appends
+   one row to `app.sqlite3`. Open the table in **Data manager** to check it.
+   Edit a field to enable the next submission. There is no deduplication
+   across separate submissions.
+
+Table rules still apply: text is limited to 80 printable characters,
+integers to 14 digits, dates use `YYYY-MM-DD`. For boolean columns use
+a text field with `true`/`false`, `1`/`0` or `да`/`нет`. To remove the
+table or rename a mapped column, first switch the form to **Do not save**.
 
 ## Visual formulas
 

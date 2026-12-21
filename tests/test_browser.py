@@ -628,6 +628,58 @@ def test_oversized_form_keeps_edits(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_form_table_mapping(page):
+    page.set_default_timeout(8000)
+    page.goto(page.url + "builder?example=blank")
+    dialog = page.get_by_role("dialog")
+    rows = dialog.locator(".form-field")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    click("SQLite table")
+    click("Add block")
+    expect(dialog).to_be_hidden()
+    click("Form")
+    expect(dialog.get_by_role("combobox", name="Table column")).to_have_count(0)
+    rows.first.get_by_label("Field label").fill("Units")
+    dialog.get_by_role("combobox", name="Save to table").click()
+    page.get_by_role("option", name="1 · Orders").click()
+    expect(rows.first).to_contain_text("Units ·")
+    click("Add block")
+    expect(dialog).to_contain_text("Map each table column exactly once.")
+    for i, name in enumerate(("Client", "Area"), 2):
+        click("Add field")
+        expect(rows).to_have_count(i)
+        rows.last.get_by_label("Field label").fill(name)
+    rows.first.get_by_role("button", name="Move field down").click()
+    expect(rows.nth(1)).to_contain_text("Units ·")
+    dialog.get_by_label("Button text").fill("Save order")
+    click("Add block")
+    expect(dialog).to_be_hidden()
+    preview = page.locator(".builder-preview")
+    units = preview.get_by_label("Units", exact=True)
+    client = preview.get_by_label("Client", exact=True)
+    client.fill("Demo")
+    preview.get_by_label("Area", exact=True).fill("North")
+    units.fill("1.5")
+    click("Save order")
+    expect(preview).to_contain_text("Enter a whole number")
+    expect(units).to_be_focused()
+    expect(client).to_have_value("Demo")
+    units.fill("3")
+    units.press("Enter")
+    expect(preview.get_by_role("cell", name="Demo", exact=True)).to_be_visible()
+    expect(client).to_have_value("")
+    expect(units).to_have_value("")
+    save = preview.get_by_role("button", name="Save order")
+    expect(save).to_be_disabled()
+    client.fill("Next")
+    expect(save).to_be_enabled()
+    expect(preview.get_by_role("cell", name="Demo", exact=True)).to_have_count(1)
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_form_editor(page):
     page.set_default_timeout(8000)
     page.set_viewport_size({"width": 375, "height": 812})
