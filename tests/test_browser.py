@@ -680,6 +680,56 @@ def test_form_table_mapping(page):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_form_kind_defaults(page):
+    page.set_default_timeout(10000)
+    page.goto(page.url + "builder?example=blank")
+    dialog = page.get_by_role("dialog")
+    rows = dialog.locator(".form-field")
+
+    def click(name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    def choose(name):
+        rows.last.get_by_role("combobox", name="Field type").click()
+        page.get_by_role("option", name=name, exact=True).click()
+
+    click("Form")
+    rows.last.get_by_label("Min length").fill("99")
+    choose("Select")
+    expect(rows.last.get_by_label("Min length")).to_be_hidden()
+    rows.last.get_by_label("Options (one per line)").fill(" A \nB")
+    rows.last.get_by_role("combobox", name="Default value").click()
+    page.get_by_role("option", name="B", exact=True).click()
+    kinds = ("Checkbox", "Switch", "Date", "Multiline text")
+    for n, kind in enumerate(kinds, 2):
+        click("Add field")
+        expect(rows).to_have_count(n)
+        choose(kind)
+        if kind == "Checkbox":
+            rows.last.get_by_role("checkbox", name="Default value").click()
+        elif kind in ("Date", "Multiline text"):
+            value = "2028-02-29" if kind == "Date" else "a\nb"
+            rows.last.locator(
+                "input[type=date]" if kind == "Date" else "textarea"
+            ).fill(value)
+    rows.last.get_by_role("button", name="Move field up").click()
+    click("Add block")
+    expect(dialog).to_be_hidden()
+    with page.expect_download() as downloaded:
+        click("Save draft")
+    draft = json.loads(downloaded.value.path().read_text(encoding="utf-8"))
+    fields = draft["blocks"][-1]["form_spec"]["fields"]
+    assert fields[0]["options"] == ["A", "B"]
+    assert [f["default"] for f in fields] == [
+        "B",
+        "true",
+        "false",
+        "a\nb",
+        "2028-02-29",
+    ]
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_form_editor(page):
     page.set_default_timeout(8000)
     page.set_viewport_size({"width": 375, "height": 812})

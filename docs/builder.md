@@ -34,7 +34,7 @@ Containers cannot contain other containers.
 **Duplicate** copies the entire group and reconnects internal actions and
 charts to the new blocks. It copies layout, not stored records. Removing
 a container keeps its children on the page. Exported Python uses `nk.card`
-and `nk.grid`. Drafts saved in `neskit/35` require a71 or later. Older drafts still open.
+and `nk.grid`. Drafts saved in `neskit/36` require a72 or later. Older drafts still open.
 
 ```python
 with nk.card("Weekly plan", responsive=True):
@@ -63,6 +63,26 @@ To process submissions yourself, edit the `submit_…` callback in a separate
 copy of the exported Python app. `nk.form` passes trimmed strings keyed
 by position (`field_1`, `field_2`, …).
 
+## More form fields { #form-fields }
+
+In **Form**, choose **Field type** for each field. For a workshop booking,
+try these five controls:
+
+| Field | Example | SQLite column type |
+|---|---|---|
+| Select | One option per line: Clay, then Glaze | `text` |
+| Date | A real calendar date such as `2028-02-29` | `date` |
+| Checkbox | Bring tools | `boolean` |
+| Switch | Send a reminder | `boolean` |
+| Multiline text | Notes with line breaks | `text` |
+
+Use 1–24 distinct options of up to 80 characters each. A comma inside an
+option is part of the label. An unchecked box or switch saves `false`, even
+when required. Do not use this as a mandatory consent check. In notes, Enter
+starts a new line. Outer whitespace is trimmed; internal line breaks remain.
+Submit with the form button. The SQLite text limit is
+80 characters including line breaks.
+
 ## Save forms to SQLite { #form-records }
 
 1. Add a **SQLite table** named Bookings with `Name:text` and `Seats:integer`.
@@ -81,8 +101,8 @@ by position (`field_1`, `field_2`, …).
    Edit a field to enable the next submission. There is no deduplication
    across separate submissions.
 
-Table rules still apply: text is limited to 80 printable characters,
-integers to 14 digits, dates use `YYYY-MM-DD`. For boolean columns use
+Table rules still apply: text is limited to 80 characters including line breaks,
+integers to 14 digits, dates use `YYYY-MM-DD`. Boolean columns also accept
 a text field with `true`/`false`, `1`/`0` or `да`/`нет`. To remove the
 table or rename a mapped column, first switch the form to **Do not save**.
 

@@ -53,7 +53,7 @@ def aggregate(rows: Records, spec: Sum, *, flow: str = "") -> Result:
     for i, row in enumerate(rows, 1):
         raw = row.get(spec.group)
         key = "" if raw is None or isinstance(raw, bool) else str(raw).strip()
-        if not key or len(key) > 80 or not key.isprintable():
+        if not key or len(key) > 80 or not key.replace("\n", "").isprintable():
             raise DataIssue(
                 f"Row {i}, {spec.group}: expected a category of 1–80 characters"
             )

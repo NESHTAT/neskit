@@ -2,10 +2,15 @@ import inspect
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import KW_ONLY, dataclass
+from datetime import date
+from typing import Any
 
 from nicegui import ui
 
 from .i18n import t
+
+_INPUTS = ("text", "email", "number")
+_FLAGS = ("checkbox", "switch")
 
 
 def _text(value: str, limit: int, *, optional: bool = False) -> bool:
@@ -28,36 +33,86 @@ class Field:
     default: str = ""
     min_length: int = 0
     kind: str = "text"
+    options: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not (
             isinstance(self.label, str)
             and self.label.strip()
             and _text(self.hint, 120, optional=True)
-            and _text(self.default, 160, optional=True)
+            and isinstance(self.default, str)
+            and _text(
+                self.default.replace("\n", " ")
+                if self.kind == "textarea"
+                else self.default,
+                160,
+                optional=True,
+            )
             and type(self.required) is bool
             and type(self.min_length) is int
             and type(self.max_length) is int
             and 0 <= self.min_length <= self.max_length <= 4096
             and self.max_length >= 1
-            and self.kind in ("text", "email", "number")
+            and self.kind in (*_INPUTS, *_FLAGS, "select", "date", "textarea")
+            and (
+                self.kind not in _FLAGS or self.min_length <= 4 and self.max_length >= 5
+            )
+            and (self.kind != "date" or self.min_length <= 10 <= self.max_length)
             and (self.validate is None or callable(self.validate))
         ):
             raise ValueError("Invalid field configuration")
+        if not (
+            isinstance(self.options, tuple)
+            and bool(self.options) == (self.kind == "select")
+            and len(self.options) <= 24
+            and all(
+                _text(v, 80)
+                and v == v.strip()
+                and self.min_length <= len(v) <= self.max_length
+                for v in self.options
+            )
+            and len({v.casefold() for v in self.options}) == len(self.options)
+        ):
+            raise ValueError(
+                "Use 1–24 distinct options of up to 80 characters for a select field."
+            )
         if self.default and (
             not self.default.strip()
             or len(self.default) > self.max_length
-            or self.error(self.default.strip())
+            or self.error(self._value(self.default))
         ):
             raise ValueError("Invalid field default")
 
+    def _initial(self) -> str | bool | None:
+        if self.kind in _FLAGS:
+            return self.default == "true"
+        return None if self.kind == "select" and not self.default else self.default
+
+    def _value(self, raw: str | bool | None) -> str:
+        if isinstance(raw, bool) and self.kind in _FLAGS:
+            return "true" if raw else "false"
+        value = raw if isinstance(raw, str) else ""
+        if self.kind == "textarea":
+            value = value.replace("\r\n", "\n").replace("\r", "\n")
+        return value.strip() if self.kind in (*_INPUTS, "textarea") else value
+
     def _problem(self, value: str) -> str | None:
+        if self.kind in _FLAGS and value not in ("true", "false"):
+            return "Use true or false"
         if not value:
             return "Required" if self.required else None
         if len(value) < self.min_length:
             return "Too short"
         if len(value) > self.max_length:
             return "Too long"
+        if self.kind == "select" and value not in self.options:
+            return "Invalid option"
+        if self.kind == "date":
+            try:
+                if date.fromisoformat(value).isoformat() != value:
+                    return "Invalid date"
+            except ValueError:
+                return "Invalid date"
         if self.kind == "number" and not re.fullmatch(
             r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", value
         ):
@@ -137,15 +192,33 @@ def form(
 ) -> None:
     if not fields:
         raise ValueError("Provide at least one field")
-    controls = {}
+    controls: dict[str, Any] = {}
     for key, field in fields.items():
-        # HTML counts UTF-16 units. Enforce the actual code point limit in error().
-        control = (
-            ui.input(field.label, value=field.default)
-            .props(f"outlined maxlength={2 * field.max_length}")
-            .classes("w-full")
-        )
-        if field.hint:
+        control: Any
+        if field.kind in _FLAGS:
+            toggle = ui.checkbox if field.kind == "checkbox" else ui.switch
+            control = toggle(field.label, value=field.default == "true")
+            if field.hint:
+                ui.label(field.hint).classes("text-caption")
+        elif field.kind == "select":
+            control = ui.select(
+                list(field.options), label=field.label, value=field.default or None
+            )
+            control = control.props("outlined").classes("w-full")
+            if not field.required or (
+                clear_on_success and len(field.options) == 1 and field.default
+            ):
+                control.props("clearable")
+        else:
+            widget = ui.textarea if field.kind == "textarea" else ui.input
+            # HTML counts UTF-16 units. Enforce the actual code point limit in error().
+            props = f"outlined maxlength={2 * field.max_length}"
+            if field.kind == "date":
+                props = "outlined type=date stack-label"
+            control = (
+                widget(field.label, value=field.default).props(props).classes("w-full")
+            )
+        if field.hint and field.kind not in _FLAGS:
             control.props["hint"] = field.hint
         controls[key] = control
     status = ui.label().props('role="alert"')
@@ -165,7 +238,7 @@ def form(
         pending = True
         send.disable()
         try:
-            values = {key: control.value.strip() for key, control in controls.items()}
+            values = {key: fields[key]._value(c.value) for key, c in controls.items()}
             for key, field in fields.items():
                 error = field.error(values[key])
                 if error:
@@ -183,7 +256,7 @@ def form(
                 await result
             if clear_on_success:
                 for key, field in fields.items():
-                    controls[key].set_value(field.default)
+                    controls[key].set_value(field._initial())
                 waiting_for_edit = True
         except FieldError as exc:
             if exc.key in fields:
@@ -204,7 +277,8 @@ def form(
                 send.enable()
 
     send = ui.button(label, on_click=submit).props("no-caps")
-    for control in controls.values():
-        control.on("keydown.enter", submit)
+    for key, control in controls.items():
+        if fields[key].kind in _INPUTS:
+            control.on("keydown.enter", submit)
         if clear_on_success:
             control.on_value_change(edited)

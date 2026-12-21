@@ -1,4 +1,4 @@
-# Python API · 0.1.0a71
+# Python API · 0.1.0a72
 
 `app.navigate(path)` opens a registered page in the current tab. Use
 `nk.button("Next", lambda: app.navigate("/plan"))` with an `@app.page("/plan")`
@@ -142,15 +142,22 @@ before the state changes. Use nonblank labels. See the [examples](studio.md).
   and rejects unknown or duplicate keys and invalid values with `ValueError`.
 * `choice(options: list[str]) -> State[str]` selects the first option.
   Provide a non-empty list of unique labels.
-* `Field(label, required=True, max_length=256, validate=None, *, hint="", default="", min_length=0, kind="text")`
-  accepts `text`, `email` or `number`. Maximum length 1–4096; minimum
+* `Field(label, required=True, max_length=256, validate=None, *, hint="", default="", min_length=0, kind="text", options=())`
+  accepts `text`, `email`, `number`, `select`, `date`, `checkbox`, `switch`
+  or `textarea`. Maximum length 1–4096; minimum
   length 0 through the maximum. A custom synchronous validator returns
   a message or `None` and runs after the built-in checks on non-empty input,
   including a non-empty default at construction. Lengths count Unicode code
   points. Hints allow 120 printable characters, defaults 160.
+  Only `select` takes a non-empty `options` tuple (1–24 distinct labels,
+  at most 80 characters each). Use an exact option for a non-empty default.
+  Dates use `YYYY-MM-DD`. Both boolean controls return `"true"` or `"false"`;
+  an empty default means off. A required boolean accepts either state.
+  Text areas normalize CRLF and CR to LF.
 * `form(fields: dict[str, Field], on_submit, *, label="Submit", clear_on_success=False)` delivers
   trimmed string values keyed by field name to a sync or async callback.
-  An invalid submission shows the first error. Enter submits the form.
+  An invalid submission shows the first error. Enter submits from single-line
+  text, email and number inputs. In a text area it inserts a line break.
   With `clear_on_success=True`, controls return to their defaults after the
   callback completes successfully. Edit a field to enable the next submission.
   A failed submission preserves the input.
