@@ -4,7 +4,7 @@ hide: [toc]
 
 # API reference
 
-[Build your first app](quickstart.md) · [What's new in a73: conditional forms](news.md)
+[Build your first app](quickstart.md) · [What's new in a74: first app shortcuts](news.md)
 
 Try a control here, or [customize a slider](reference/slider.md) and download the Python app.
 

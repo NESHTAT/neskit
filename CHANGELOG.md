@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a74 · First app shortcuts
+
+- Jump from the reading tracker guide to the counter, back to the steps and into the generated Python on mobile or with a keyboard.
+
 ## 0.1.0a73 · Conditional form fields
 
 - Show or require follow-up fields based on earlier answers in forms without SQLite storage.
