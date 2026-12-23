@@ -2247,6 +2247,37 @@ def test_reopen_project(page, tmp_path):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+@pytest.mark.parametrize("ru", [False, True])
+def test_first_app_shortcuts(page, ru):
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto(page.url + "builder?example=first-app&lang=" + ("ru" if ru else "en"))
+
+    def button(en, russian):
+        return page.get_by_role("button", name=russian if ru else en, exact=True)
+
+    button("Go to counter", "К счётчику").click()
+    counter = button("Increment", "Увеличить")
+    expect(counter).to_be_focused()
+    expect(counter).to_be_in_viewport()
+    page.keyboard.press("Enter")
+    expect(page.locator(".builder-preview")).to_contain_text(
+        "Прочитано страниц: 1" if ru else "Pages read: 1"
+    )
+    back = button("Back to steps", "Вернуться к шагам")
+    back.click()
+    expect(button("Change heading", "Изменить заголовок")).to_be_focused()
+    header = page.locator(".first-source .q-item").first
+    header.click()
+    expect(page.locator(".nicegui-code")).to_be_hidden()
+    button("View Python", "Посмотреть код").click()
+    expect(header).to_be_focused()
+    expect(page.locator(".nicegui-code")).to_be_in_viewport()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    button("Open full editor", "Открыть полный редактор").click()
+    expect(back).to_be_hidden()
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_first_app(page, tmp_path):
     root = page.url
     page.get_by_role("link", name="Build your first app").click()

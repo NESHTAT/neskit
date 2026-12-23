@@ -13,12 +13,12 @@ Arrange components, connect buttons and preview changes in your browser.
 Export a readable Python file or start with code using `import neskit as nk`.
 Apps run locally without a Node.js server or an AI account.
 
-**Предварительная версия 0.1.0a73.** Собирайте веб-приложения на холсте
-или пишите их на Python. [Как запустить первое приложение](docs/ru.md).
+**Предварительная версия 0.1.0a74.** Собирайте веб-приложения на холсте
+или пишите их на Python. [Первое приложение](docs/ru.md#local-builder) · [Новости](docs/ru/news.md).
 
 [![Neskit Builder with a conditional project form](docs/screens/builder-rules.png)](https://neskit.neshtat.ru/builder/)
 
-**Source preview · 0.1.0a73.** For trusted local use. The API can change.
+**Source preview · 0.1.0a74.** For trusted local use. The API can change.
 Install from source; this is not a qualified Public Alpha or a PyPI release.
 
 ## Try the visual builder
@@ -28,12 +28,13 @@ With [uv](https://docs.astral.sh/uv/) installed:
 ```bash
 git clone https://github.com/NESHTAT/neskit.git
 cd neskit
-uv run --python 3.12 neskit workspace
+uvx --python 3.12 --from . neskit workspace
 ```
 
 Open the address printed in the terminal. Choose **Build your first app**,
-change the heading and try the counter. Download `app.py` to see the Python
-behind your layout. Stop the workspace with Ctrl+C.
+change the heading and select **Go to counter**. Press Enter to increment.
+Choose **Back to steps**, then **View Python** to inspect the generated code
+before downloading `app.py`. Stop the workspace with Ctrl+C.
 
 [Roadmap to 1.0](docs/roadmap.md) · [Карта развития](docs/ru/roadmap.md) · [Backlog CSV](docs/downloads/roadmap.csv)
 
@@ -245,7 +246,7 @@ uv pip install -e '.[test,docs,data,xlsx]' --group dev
 uv build
 .venv/bin/python tests/check_dist.py
 uv venv --python 3.12 .venv-wheel
-uv pip install --python .venv-wheel/bin/python dist/neskit-0.1.0a73-py3-none-any.whl
+uv pip install --python .venv-wheel/bin/python dist/neskit-0.1.0a74-py3-none-any.whl
 uv pip check --python .venv-wheel/bin/python
 .venv-wheel/bin/python -I benchmarks/inventory.py
 .venv/bin/python tests/wheel_smoke.py

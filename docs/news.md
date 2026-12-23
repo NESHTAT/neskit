@@ -2,6 +2,14 @@
 
 [Русский](ru/news.md)
 
+## 23 December 2026 · Neskit 0.1.0a74 { #a74 }
+
+**Try the counter without searching for it on a small screen.**
+In [your first app](quickstart.md), choose **Go to counter**. The preview
+scrolls into view and focuses **Increment**. Press Enter to count a page.
+Choose **Back to steps**, then **View Python** to reopen the code panel
+and see how the app works. These shortcuts are specific to the guided editor.
+
 ## 21 December 2026 · Neskit 0.1.0a73 { #a73 }
 
 **Ask a follow-up question only when it matters.** Add a “Reply requested”

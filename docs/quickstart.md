@@ -11,8 +11,9 @@ uvx --python 3.12 --from . neskit workspace
 ```
 
 Open the address printed in the terminal. Choose **Build your first app**,
-change the heading to `Book club`, then click **Increment**. Expect
-**Pages read: 1**. [Save and run the project](workspace.md#build-your-first-app)
+change the heading to `Book club`, then choose **Go to counter**. Click
+**Increment** or press Enter. Expect **Pages read: 1**. Choose **Back to steps**,
+then **View Python** to inspect your app. [Save and run the project](workspace.md#build-your-first-app)
 as `books`. Workspace stores it in `neskit-apps/books` under the current
 directory. Stop the app on its card, then press Ctrl+C in the terminal.
 Run the same `uvx` command from the same directory to reopen Workspace.

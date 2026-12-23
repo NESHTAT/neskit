@@ -3944,6 +3944,7 @@ def builder(
                 nonlocal guided
                 guided = False
                 guide.set_visibility(False)
+                guide_return.set_visibility(False)
                 layout.classes(remove="first-app")
                 examples.set_visibility(True)
                 source_panel.set_value(False)
@@ -3958,13 +3959,20 @@ def builder(
                         return
                 open_editor()
 
+            def show_source() -> None:
+                source_panel.set_value(True)
+                source_panel.client.run_javascript(
+                    "const header = document.querySelector('.first-source .q-item');"
+                    "header.focus({preventScroll:true});header.scrollIntoView({block:'start'})"
+                )
+
             with ui.column().classes("first-guide") as guide:
                 ui.label(t("1. Make it yours", "1. Дайте приложению имя")).classes(
                     "guide-step"
                 )
                 ui.button(
                     t("Change heading", "Изменить заголовок"), on_click=rename
-                ).props("outline no-caps")
+                ).props("outline no-caps").classes("guide-heading")
                 ui.label(t("2. Try the counter", "2. Проверьте счётчик")).classes(
                     "guide-step"
                 )
@@ -3973,6 +3981,15 @@ def builder(
                         "Click Increment in the preview. The counter starts at zero each time the app opens.",
                         "Нажмите «Увеличить» в предпросмотре. При новом открытии приложения счётчик начнёт с нуля.",
                     )
+                )
+                ui.button(t("Go to counter", "К счётчику")).props("outline no-caps").on(
+                    "click",
+                    js_handler="""() => {
+                        const canvas = document.querySelector('.builder-preview');
+                        const target = canvas.querySelector('[data-uid="reading"] button') || canvas;
+                        target.focus({preventScroll:true});
+                        target.scrollIntoView({block:'center'});
+                    }""",
                 )
                 ui.label(t("3. Take it with you", "3. Сохраните результат")).classes(
                     "guide-step"
@@ -3983,6 +4000,9 @@ def builder(
                         "Кнопка «Скачать app.py» сохранит код Python.",
                     )
                 )
+                ui.button(
+                    t("View Python", "Посмотреть код"), on_click=show_source
+                ).props("outline no-caps")
                 if save is not None:
                     ui.label(
                         t(
@@ -4251,9 +4271,20 @@ def builder(
             )
             preview = ui.column().classes("builder-preview nk-preview")
             canvas.attach(layout, preview, outline, inspector)
+            if guided:
+                guide_return = (
+                    ui.button(t("Back to steps", "Вернуться к шагам"))
+                    .props("flat no-caps")
+                    .on(
+                        "click",
+                        js_handler="() => document.querySelector('.guide-heading').focus()",
+                    )
+                )
             with ui.expansion(
                 t("Python source", "Код Python"), icon="code", value=guided
             ).classes("w-full bg-white") as source_panel:
+                if guided:
+                    source_panel.classes("first-source")
                 code = ui.code(language="python").classes("w-full")
 
     def paint_theme(value: nk.Theme | None) -> None:
