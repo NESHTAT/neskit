@@ -692,6 +692,7 @@ def test_form_kind_defaults(page):
     def choose(name):
         rows.last.get_by_role("combobox", name="Field type").click()
         page.get_by_role("option", name=name, exact=True).click()
+        expect(page.get_by_role("option")).to_have_count(0)
 
     click("Form")
     rows.last.get_by_label("Min length").fill("99")
@@ -700,6 +701,7 @@ def test_form_kind_defaults(page):
     rows.last.get_by_label("Options (one per line)").fill(" A \nB")
     rows.last.get_by_role("combobox", name="Default value").click()
     page.get_by_role("option", name="B", exact=True).click()
+    expect(page.get_by_role("option")).to_have_count(0)
     kinds = ("Checkbox", "Switch", "Date", "Multiline text")
     for n, kind in enumerate(kinds, 2):
         click("Add field")
