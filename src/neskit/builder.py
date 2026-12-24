@@ -3607,23 +3607,32 @@ def builder(
         ).props("outline no-caps").classes("builder-download")
         if save is not None:
             with ui.dialog() as creator, ui.card().classes("ok-card w-full max-w-lg"):
-                name = (
+                project_input = (
                     ui.input(t("Project name"))
                     .props("outlined maxlength=48 autofocus")
                     .classes("w-full")
                 )
+                ui.label(
+                    t(
+                        "Use 1–48 letters A–Z, digits, hyphens or underscores. Start with a letter or digit."
+                    )
+                ).classes("ok-muted")
+                save_error = ui.label().classes("text-negative").props('role="alert"')
+                project_input.on_value_change(lambda: save_error.set_text(""))
 
                 def create() -> None:
                     assert save is not None
+                    key = project_input.value.strip()
                     try:
-                        created = save(name.value.strip(), project)
+                        created = save(key, project)
                         if created:
                             created.save_layers({}, collect_layers())
                     except (ValueError, OSError) as exc:
-                        ui.notify(t(str(exc)), type="negative")
+                        save_error.set_text(t(str(exc)))
+                        project_input.run_method("focus")
                         return
                     creator.close()
-                    ui.navigate.to("/#projects")
+                    ui.navigate.to(f"/#projects/{key}" if created else "/#projects")
 
                 ui.button(t("Save project", "Сохранить проект"), on_click=create).props(
                     "no-caps"

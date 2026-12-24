@@ -10,7 +10,8 @@ Each running app has its own local address, separate from Workspace.
    `Book club` and click **Apply**. Check the generated Python under the preview.
 3. Click **Increment**. The counter starts at zero whenever the page opens.
 4. Choose **Save to Workspace**, name the project `books` and save.
-   On its project card, select **Start**, then **Open app**.
+   If the name is taken, edit it in place. Workspace focuses **Start** on
+   the new card. Press Enter or click **Start**, then select **Open app**.
 
 Use **Open full editor** to add more components, or **Download app.py**
 to work with the generated file. **Blank canvas** starts an empty app.

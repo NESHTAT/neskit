@@ -2,6 +2,13 @@
 
 [Русский](ru/news.md)
 
+## 24 December 2026 · Neskit 0.1.0a75 { #a75 }
+
+**Save your project and go straight to its card.** Builder shows naming rules
+before you save. If `books` already exists, the message stays beside the input
+so you can change it to `books-2`. Once saved, [Workspace](workspace.md)
+focuses **Start** on the new card. Press Enter when you're ready to run it.
+
 ## 23 December 2026 · Neskit 0.1.0a74 { #a74 }
 
 **Try the counter without searching for it on a small screen.**

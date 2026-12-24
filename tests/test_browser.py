@@ -692,6 +692,7 @@ def test_form_kind_defaults(page):
     def choose(name):
         rows.last.get_by_role("combobox", name="Field type").click()
         page.get_by_role("option", name=name, exact=True).click()
+        expect(page.get_by_role("option")).to_have_count(0)
 
     click("Form")
     rows.last.get_by_label("Min length").fill("99")
@@ -700,6 +701,7 @@ def test_form_kind_defaults(page):
     rows.last.get_by_label("Options (one per line)").fill(" A \nB")
     rows.last.get_by_role("combobox", name="Default value").click()
     page.get_by_role("option", name="B", exact=True).click()
+    expect(page.get_by_role("option")).to_have_count(0)
     kinds = ("Checkbox", "Switch", "Date", "Multiline text")
     for n, kind in enumerate(kinds, 2):
         click("Add field")
@@ -2278,6 +2280,35 @@ def test_first_app_shortcuts(page, ru):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_save_project_retry_and_focus(page, tmp_path):
+    root = page.url
+    page.set_viewport_size({"width": 375, "height": 812})
+    for key in ("books", "books-2"):
+        page.goto(root + "builder?example=first-app&lang=ru")
+        page.get_by_role("button", name="Сохранить в рабочей области").click()
+        dialog = page.get_by_role("dialog")
+        entry = dialog.locator("input").first
+        save = dialog.get_by_role("button", name="Сохранить проект")
+        if key != "books":
+            entry.fill("books")
+            save.click()
+            expect(dialog.get_by_role("alert")).to_have_text("Это название уже занято.")
+            expect(entry).to_be_focused()
+            expect(entry).to_have_value("books")
+        entry.fill(key)
+        expect(dialog.get_by_role("alert")).to_have_text("")
+        save.click()
+        start = page.get_by_role("group", name=key, exact=True).get_by_role(
+            "button", name="Запустить", exact=True
+        )
+        expect(start).to_be_focused()
+        expect(start).to_be_in_viewport()
+        assert (tmp_path / "projects" / key / "app.py").exists()
+    page.goto(root + "?lang=ru#projects/missing")
+    expect(page.locator(".project-head .section-title")).to_be_focused()
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_first_app(page, tmp_path):
     root = page.url
     page.get_by_role("link", name="Build your first app").click()
@@ -2295,6 +2326,7 @@ def test_first_app(page, tmp_path):
     page.get_by_label("Project name").fill("books")
     page.get_by_role("button", name="Save project").click()
     expect(page.get_by_role("group", name="books")).to_be_visible()
+    expect(page.get_by_role("button", name="Start", exact=True)).to_be_focused()
     assert (
         tmp_path / "projects/books/app.py"
     ).read_bytes() == downloaded.value.path().read_bytes()
@@ -2665,8 +2697,7 @@ def test_keyboard_pilot(page):
     page.keyboard.type("trial")
     tab_to(page.get_by_role("button", name="Save project"))
     press("Enter")
-    expect(page.get_by_role("heading", name="Projects")).to_be_focused()
-    tab_to(page.get_by_role("button", name="Start", exact=True))
+    expect(page.get_by_role("button", name="Start", exact=True)).to_be_focused()
     press("Enter")
     link = page.get_by_role("link", name="Open app")
     expect(link).to_be_visible(timeout=15000)

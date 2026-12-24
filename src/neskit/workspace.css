@@ -30,6 +30,7 @@ body.body--light {background:#121212;color:#171717;font-family:"Helvetica Neue",
 .project-head .q-field {max-width:48%}
 .project-head .q-field__control {border-radius:0}
 .project-line,.empty {width:100%;border-top:1px solid #bebebe;padding:17px 0}
+.project-line [data-run]:focus {outline:2px solid #1745df;outline-offset:3px}
 .project-name {width:30%;overflow-wrap:anywhere}
 .project-status {font:13px Menlo,monospace}
 .project-line a {color:#244ad7!important;font-weight:500}
