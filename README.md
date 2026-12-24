@@ -1,5 +1,7 @@
 <div align="center">
 
+**English** · [Русский](README.ru.md)
+
 # Neskit
 
 ### Build web apps visually or in Python
@@ -14,7 +16,7 @@ Export a readable Python file or start with code using `import neskit as nk`.
 Apps run locally without a Node.js server or an AI account.
 
 **Предварительная версия 0.1.0a75.** Собирайте веб-приложения на холсте
-или пишите их на Python. [Первое приложение](docs/ru.md#local-builder) · [Новости](docs/ru/news.md).
+или пишите их на Python. [Первое приложение](https://neskit.neshtat.ru/ru/#local-builder) · [Новости](docs/ru/news.md).
 
 [![Neskit Builder with a conditional project form](docs/screens/builder-rules.png)](https://neskit.neshtat.ru/builder/)
 
@@ -92,30 +94,30 @@ restarts. The gallery uses disposable data. [CRM and local storage](docs/storage
 
 ### Build a form
 
-Use the [visual form editor](docs/builder.md#visual-forms) to set required
+Use the [visual form editor](https://neskit.neshtat.ru/builder/#visual-forms) to set required
 fields, hints, defaults and validation rules. Test on the canvas and export
-the form to Python. Optionally [save submissions to SQLite](docs/builder.md#form-records)
+the form to Python. Optionally [save submissions to SQLite](https://neskit.neshtat.ru/builder/#form-records)
 by mapping each field to a table column. Add [dropdowns, dates, checkboxes,
-switches and notes](docs/builder.md#form-fields) without writing code.
-Use [conditional fields](docs/builder.md#conditional-fields) to ask follow-up questions.
+switches and notes](https://neskit.neshtat.ru/builder/#form-fields) without writing code.
+Use [conditional fields](https://neskit.neshtat.ru/builder/#conditional-fields) to ask follow-up questions.
 
 ### Manage project data
 
-Open [Data manager](docs/builder.md#data-manager) in Builder to design SQLite
+Open [Data manager](https://neskit.neshtat.ru/builder/#data-manager) in Builder to design SQLite
 tables across pages. Save the project in Workspace to edit its persistent
 records without starting the app. Canvas test rows stay separate.
-[Import CSV or Excel](docs/builder.md#import-records) into a standalone table
+[Import CSV or Excel](https://neskit.neshtat.ru/builder/#import-records) into a standalone table
 after matching columns and checking a preview.
-Choose a [key field](docs/builder.md#import-duplicates) to skip or update
+Choose a [key field](https://neskit.neshtat.ru/builder/#import-duplicates) to skip or update
 matching records instead of appending duplicates.
-Inspect [table relationships](docs/builder.md#table-relationships) across
+Inspect [table relationships](https://neskit.neshtat.ru/builder/#table-relationships) across
 pages and choose which field identifies a parent record in the interface.
 
 ### Design a theme
 
-In Builder, open [Design theme](docs/builder.md#theme-designer) to preview
+In Builder, open [Design theme](https://neskit.neshtat.ru/builder/#theme-designer) to preview
 changes on the canvas and save one theme across all pages.
-Use [My themes](docs/builder.md#my-themes) in Workspace to reuse designs
+Use [My themes](https://neskit.neshtat.ru/builder/#my-themes) in Workspace to reuse designs
 across projects and exchange theme JSON with Studio.
 
 Run `.venv/bin/neskit studio --open`. Pick a preset, change the palette
@@ -125,40 +127,40 @@ and try the interactive preview. **Download Python** gives you a runnable
 
 ### Build a multi-page app visually
 
-Browse nine [editable layouts](docs/workspace.md#layouts) from Workspace.
+Browse nine [editable layouts](https://neskit.neshtat.ru/workspace/#layouts) from Workspace.
 Start with inventory, client management or a budget planner and edit both pages.
 
-Use [Backup and restore](docs/workspace.md#backup) to move a stopped Builder
+Use [Backup and restore](https://neskit.neshtat.ru/workspace/#backup) to move a stopped Builder
 project with its SQLite records, revision history and port to another Workspace.
 
-Try [Order insights](docs/builder.md#linked-pages) to enter orders on one
+Try [Order insights](https://neskit.neshtat.ru/builder/#linked-pages) to enter orders on one
 page and group them by region and customer on another.
 
-Try [Studio pulse](docs/builder.md#studio-pulse) for a pixel cover and
+Try [Studio pulse](https://neskit.neshtat.ru/builder/#studio-pulse) for a pixel cover and
 an animated metric driving two charts. Both are also available directly
 in Python as `nk.pixel_banner` and `nk.animated_metric`.
 
 Select a block, choose **Entrance** in Properties, and replay a fade,
-rise or zoom. [Motion settings and Python example](docs/builder.md#motion)
+rise or zoom. [Motion settings and Python example](https://neskit.neshtat.ru/builder/#motion)
 
 Open **AI assistant** in Builder. Try `Sales plan at 75%, 2 columns` offline
 or use a configured model. Test the proposal before you add it to a page.
-[Layout assistant](docs/builder.md#assistant)
+[Layout assistant](https://neskit.neshtat.ru/builder/#assistant)
 
 Try **API sales** to refresh a table and linked chart from two offline
-snapshots or a [server-configured JSON endpoint](docs/builder.md#api-table).
+snapshots or a [server-configured JSON endpoint](https://neskit.neshtat.ru/builder/#api-table).
 
-Use [If, Then and Else](docs/builder.md#conditional-actions) to show a confirmation
+Use [If, Then and Else](https://neskit.neshtat.ru/builder/#conditional-actions) to show a confirmation
 when a name is filled in or prompt for a missing name. Combine checks with
-[AND or OR](docs/builder.md#compound-conditions) to check availability too.
-Run the same actions [when a field changes](docs/builder.md#field-events).
+[AND or OR](https://neskit.neshtat.ru/builder/#compound-conditions) to check availability too.
+Run the same actions [when a field changes](https://neskit.neshtat.ru/builder/#field-events).
 
 Try **Sales actions** in Builder to connect buttons to a numeric control
-and recalculate a chart. [Action walkthrough](docs/builder.md#actions)
+and recalculate a chart. [Action walkthrough](https://neskit.neshtat.ru/builder/#actions)
 
 Try **Order book** in Builder for a typed form, SQLite records and a live
 sales chart. Test rows in the editor are temporary. Running the generated
-app saves records beside the script. [SQLite walkthrough](docs/builder.md#sqlite)
+app saves records beside the script. [SQLite walkthrough](https://neskit.neshtat.ru/builder/#sqlite)
 
 Run `.venv/bin/neskit workspace --open` and select **Builder**. Try
 **Pages → +** to add a named route such as `/finance`. Choose **Finance
@@ -266,7 +268,7 @@ before interpreting process memory or response times.
 
 ## Evidence
 
-* [Pilot instructions](docs/local.md#pilot) · [Research](research/MATRIX.md) · [Experiments](research/EXPERIMENT.md) · [CSV trial](research/TRANSFER.md)
+* [Pilot instructions](https://neskit.neshtat.ru/local/#pilot) · [Research](research/MATRIX.md) · [Experiments](research/EXPERIMENT.md) · [CSV trial](research/TRANSFER.md)
 * [Development status](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 * [Architecture](docs/ARCHITECTURE.md) · [API](docs/API_SPEC.md) · [Protocol decision](docs/PROTOCOL.md)
 * Browser screenshots: [Counter](docs/screens/counter.png) · [Dashboard](docs/screens/dashboard.png) · [Chat](docs/screens/chat.png) · [Explorer](docs/screens/explorer.png) · [Forms](docs/screens/forms.png) · [Theme](docs/screens/theme.png)
@@ -276,3 +278,9 @@ Serve documentation locally with `.venv/bin/mkdocs serve -a 127.0.0.1:8000`.
 Single-process, trusted local use only. Reload and navigation create new
 page state. Explicit `session_state` cells survive page changes but not a
 server restart. See [limitations](SECURITY.md).
+
+## Key terms
+
+- **Builder** — the visual editor for arranging components and defining interactions.
+- **Workspace** — the local dashboard for saving, running and managing projects.
+- **State** — a value that can change while the app runs, such as a counter.
