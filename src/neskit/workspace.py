@@ -685,7 +685,7 @@ def dashboard(manager: Workspace) -> App:
                         )
                     else:
                         ui.button(t("Start", "Запустить"), on_click=start).props(
-                            "no-caps data-run"
+                            "no-caps data-run data-start"
                         )
                         ui.button(t("Settings"), on_click=configure).props(
                             "flat no-caps"
@@ -782,13 +782,6 @@ def dashboard(manager: Workspace) -> App:
                 for key, description in CATALOG.items():
                     option(key, description)
         ui.run_javascript("""
-            const sections = {'#projects': '.project-head', '#templates': '.templates'};
-            const section = sections[location.hash];
-            if (section) {
-                const target = document.querySelector(section);
-                target.querySelector('.section-title').focus({preventScroll:true});
-                target.scrollIntoView();
-            }
             // A status update rebuilds the project rows, including their controls.
             // Removing a focused node does not reliably send a blur event.
             let tracked = null;
@@ -820,6 +813,19 @@ def dashboard(manager: Workspace) -> App:
                     }
                 }), {once:true});
             });
+            // Track the initial Start focus too, before Enter rebuilds the card.
+            const sections = {'#projects': '.project-head', '#templates': '.templates'};
+            const saved = location.hash.startsWith('#projects/');
+            const section = saved ? sections['#projects'] : sections[location.hash];
+            if (section) {
+                const target = document.querySelector(section);
+                const key = location.hash.slice('#projects/'.length);
+                const card = saved && document.querySelector(`[data-project="${CSS.escape(key)}"]`);
+                if (saved) history.replaceState(history.state, '', '#projects');
+                const action = card && card.querySelector('[data-start]');
+                (action || target.querySelector('.section-title')).focus({preventScroll:true});
+                (action || target).scrollIntoView({block: action ? 'center' : 'start'});
+            }
         """)
 
     return app

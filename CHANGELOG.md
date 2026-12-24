@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a75 · From save to start
+
+- Show project naming rules and inline save errors in Builder. Focus Start on the newly created Workspace card without starting a process automatically.
+
 ## 0.1.0a74 · First app shortcuts
 
 - Jump from the reading tracker guide to the counter, back to the steps and into the generated Python on mobile or with a keyboard.
