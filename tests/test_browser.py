@@ -2910,19 +2910,58 @@ def test_workspace_backup(page, tmp_path):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_starter_names(page, tmp_path):
+    page.set_default_timeout(8000)
+    root = tmp_path / "projects"
+    (root / "counter").mkdir()
+    (root / "counter-2").write_text("reserved")
+    page.get_by_role("button", name="New project").click()
+    name = page.get_by_label("Project name")
+    expect(name).to_be_focused()
+    expect(name).to_have_value("counter-3")
+
+    def select(key):
+        page.get_by_role("combobox", name="Template").click()
+        page.get_by_role("option", name=key, exact=True).click()
+        expect(page.get_by_role("option")).to_have_count(0)
+
+    select("form")
+    expect(name).to_have_value("form")
+    name.fill("workshop")
+    select("checklist")
+    expect(name).to_have_value("workshop")
+    (root / "workshop").mkdir()
+    name.press("Enter")
+    expect(page.get_by_text("That name is already in use.")).to_be_visible()
+    expect(name).to_be_focused()
+    expect(name).to_have_value("workshop")
+    name.fill("tasks")
+    name.press("Enter")
+    expect(page.get_by_role("button", name="Start", exact=True)).to_be_focused()
+    assert not list((root / "workshop").iterdir())
+    assert (
+        json.loads((root / "tasks/.neskit.json").read_text())["template"] == "checklist"
+    )
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_workspace_preview(page, tmp_path):
     page.set_default_timeout(7000)
     page.locator('a[href="/preview/counter"]').click()
     expect(page.get_by_role("navigation", name="Pages")).to_have_count(0)
     page.get_by_role("button", name="Increment").click()
     expect(page.get_by_text("Count: 1")).to_be_visible()
+    page.get_by_role("button", name="Reset", exact=True).click()
+    expect(page.get_by_text("Count: 0")).to_be_visible()
     with page.expect_download() as download:
         page.get_by_role("button", name="Download app.py").click()
     root = tmp_path / "projects"
     assert not list(root.iterdir())
     page.get_by_role("button", name="Use template").click()
+    expect(page.get_by_label("Project name")).to_have_value("counter")
     page.get_by_label("Project name").fill("demo")
     page.get_by_role("button", name="Create project").click()
+    expect(page.get_by_role("button", name="Start", exact=True)).to_be_focused()
     page.get_by_role("button", name="Start", exact=True).click()
     expect(page.locator(".project-line a")).to_be_visible(timeout=10000)
     expect(page.locator(".project-line")).to_contain_text("demo")

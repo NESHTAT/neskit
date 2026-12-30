@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0a79 · Python starters
+
+- Suggest available names in Workspace and template previews, preserve custom names across template changes and focus Start after creation.
+- Submit from the name field with Enter and correct conflicts inline.
+- Reset the starter counter with `State.reset()`.
+
 ## 0.1.0a78 · Backup verification
 
 - Validate a backup without restoring it using `neskit check-backup FILE [--json]`.

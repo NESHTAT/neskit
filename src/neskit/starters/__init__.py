@@ -3,7 +3,7 @@
 from pathlib import Path
 
 CATALOG = {
-    "counter": "State, buttons and a live metric",
+    "counter": "Increment a live counter and reset it to zero",
     "dashboard": "Regional sales, a chart and a linked total",
     "table": "Search, sort and export a delivery queue",
     "form": "Validate a workshop booking before submission",
