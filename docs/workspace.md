@@ -27,6 +27,16 @@ and return to all projects.
 Workspace stores only names in `.neskit-recent.json` in the shared Workspace
 folder. If it cannot write there, new history lasts until Workspace stops.
 
+## Favorites and project status { #favorites }
+
+Select the star beside a project, then **Favorites**. Choose **Running**
+under **Project status** to see only running favorites. Stopping an app
+removes it from that view. Select **All states** to see it again.
+Search and **Recent** narrow the same list.
+
+Select the star again to remove a favorite. Workspace stores up to 256
+names in `.neskit-favorites.json` in the shared Workspace folder.
+
 ## Language and local folder
 
 Workspace uses the preferred supported browser language. Choose **RU** or

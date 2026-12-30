@@ -2,6 +2,12 @@
 
 [Русский](ru/news.md)
 
+## 30 December 2026 · Neskit 0.1.0a77 { #a77 }
+
+**Find the apps you use most.** Star a project in Workspace, select
+[Favorites](workspace.md#favorites) and choose **Running** to see which
+of your favorites are live. Stars survive a Workspace restart.
+
 ## 30 December 2026 · Neskit 0.1.0a76 { #a76 }
 
 **Pick up where you left off.** Select [Recent](workspace.md#recent) to see

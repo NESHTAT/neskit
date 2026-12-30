@@ -31,6 +31,7 @@ from .theme_library import ThemeLibrary
 NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}")
 MANIFEST = ".neskit.json"
 RECENT_LIMIT = 5
+FAVORITE_LIMIT = 256
 
 
 @dataclass
@@ -202,6 +203,34 @@ class Workspace:
             self.projects[folder.name] = project
         self._recent_file = self.root / ".neskit-recent.json"
         self.recent = self._load_recent()
+        self._favorites_file = self.root / ".neskit-favorites.json"
+        try:
+            self.favorites = self._load_favorites()
+        except OSError:
+            self.favorites = frozenset()
+
+    def _load_favorites(self) -> frozenset[str]:
+        path = self._favorites_file
+        try:
+            if path.is_symlink() or path.stat().st_size > 16384 or not path.is_file():
+                raise OSError("Invalid favorites file")
+            names = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return frozenset()
+        except (ValueError, RecursionError) as exc:
+            raise OSError("Invalid favorites file") from exc
+        if not isinstance(names, list) or len(names) > FAVORITE_LIMIT:
+            raise OSError("Invalid favorites file")
+        return frozenset(k for k in names if isinstance(k, str) and k in self.projects)
+
+    def toggle_favorite(self, key: str) -> None:
+        if key not in self.projects:
+            raise ValueError("Unknown project.")
+        updated = self._load_favorites() ^ {key}
+        if len(updated) > FAVORITE_LIMIT:
+            raise ValueError("Up to 256 favorites. Remove one first.")
+        _atomic(self._favorites_file, json.dumps(sorted(updated)))
+        self.favorites = updated
 
     def _load_recent(self) -> tuple[str, ...]:
         path = self._recent_file
@@ -464,6 +493,17 @@ def dashboard(manager: Workspace) -> App:
             )
             ui.button(t("Close"), on_click=logs.close).props("no-caps")
 
+        recent_only = favorites_only = False
+
+        def reset_filters() -> None:
+            nonlocal recent_only, favorites_only
+            recent_only = favorites_only = False
+            recent_button.props('aria-pressed="false"')
+            favorites_button.props('aria-pressed="false"')
+            state_filter.set_value("all")
+            search.set_value("")
+            sync()
+
         def create() -> None:
             try:
                 manager.create(name.value.strip(), template.value)
@@ -471,9 +511,8 @@ def dashboard(manager: Workspace) -> App:
                 ui.notify(t(str(exc)), type="negative")
                 return
             name.set_value("")
-            search.set_value("")
             creator.close()
-            sync()
+            reset_filters()
             scroll(".project-head")
 
         with ui.dialog() as creator, ui.card().classes("ok-card w-full max-w-lg"):
@@ -564,8 +603,7 @@ def dashboard(manager: Workspace) -> App:
                     )
                 else:
                     dialog.close()
-                    search.set_value("")
-                    sync()
+                    reset_filters()
                     ui.notify(
                         t(
                             f"Restored {key} as a stopped project.",
@@ -636,7 +674,6 @@ def dashboard(manager: Workspace) -> App:
             search = ui.input(t("Filter projects", "Поиск проектов")).props(
                 "outlined dense clearable"
             )
-            recent_only = False
 
             def toggle_recent() -> None:
                 nonlocal recent_only
@@ -652,6 +689,34 @@ def dashboard(manager: Workspace) -> App:
             )
             with recent_button:
                 ui.label(t("Recent", "Недавние"))
+
+            def toggle_favorites() -> None:
+                nonlocal favorites_only
+                favorites_only = not favorites_only
+                favorites_button.props(f'aria-pressed="{str(favorites_only).lower()}"')
+                sync()
+
+            favorites_button = (
+                ui.element("button")
+                .props('type="button" aria-pressed="false"')
+                .on("click", toggle_favorites)
+                .classes("favorites-filter")
+            )
+            with favorites_button:
+                ui.label(t("Favorites", "Избранное"))
+            states = ("Starting", "Running", "Stopping", "Stopped", "Failed")
+            state_filter = (
+                ui.select(
+                    {
+                        "all": t("All states", "Все состояния"),
+                        **{s: t(s) for s in states},
+                    },
+                    value="all",
+                    label=t("Project status", "Состояние проекта"),
+                )
+                .props("outlined dense")
+                .classes("project-state")
+            )
             ui.button(t("New project"), on_click=creator.open).props("no-caps").classes(
                 "primary-action"
             )
@@ -664,6 +729,18 @@ def dashboard(manager: Workspace) -> App:
         last_view: tuple = ()
 
         def project_card(key: str, project: Project) -> None:
+            def favorite() -> None:
+                try:
+                    manager.toggle_favorite(key)
+                except ValueError as exc:
+                    ui.notify(t(str(exc)), type="negative")
+                except OSError:
+                    ui.notify(
+                        t("Cannot save favorites.", "Не удалось сохранить избранное."),
+                        type="negative",
+                    )
+                sync()
+
             async def download() -> None:
                 try:
                     data = await manager.download_backup(key)
@@ -708,6 +785,19 @@ def dashboard(manager: Workspace) -> App:
                 .classes("project-line items-center")
                 .props(f'role=group aria-label="{key}" data-project="{key}"')
             ):
+                marked = key in manager.favorites
+                label = t("Favorite", "Избранное")
+                with (
+                    ui.element("button")
+                    .classes("project-favorite")
+                    .props(
+                        f'type="button" aria-label="{label}: {key}" aria-pressed="{str(marked).lower()}"'
+                    )
+                    .on("click", favorite)
+                ):
+                    ui.icon("star" if marked else "star_border", size="24px").props(
+                        "aria-hidden=true"
+                    )
                 with ui.column().classes("project-name gap-1"):
                     ui.label(key).classes("text-xl")
                     ui.label(t(project.template)).classes("ok-muted")
@@ -755,9 +845,20 @@ def dashboard(manager: Workspace) -> App:
             matches = []
             for key in keys:
                 project = manager.projects[key]
+                if favorites_only and key not in manager.favorites:
+                    continue
+                if state_filter.value not in ("all", project.state):
+                    continue
                 if query in f"{key} {project.template} {t(project.template)}".lower():
                     matches.append((key, project))
-            if recent_only and not manager.recent:
+            if favorites_only and not manager.favorites:
+                ui.label(
+                    t(
+                        "Select the star on a project to add it here.",
+                        "Нажмите звезду на карточке проекта, чтобы добавить его сюда.",
+                    )
+                ).classes("empty").props('role="status"')
+            elif recent_only and not manager.recent:
                 ui.label(
                     t(
                         "Start an app or edit a project to see it here.",
@@ -767,7 +868,7 @@ def dashboard(manager: Workspace) -> App:
             elif not matches:
                 ui.label(
                     t("No matches", "Ничего не найдено")
-                    if query
+                    if query or favorites_only or state_filter.value != "all"
                     else t(
                         "Your saved apps will appear here. Select Start, then Open app to use one.",
                         "Здесь появятся сохранённые приложения. Нажмите «Запустить», затем «Открыть приложение».",
@@ -785,6 +886,9 @@ def dashboard(manager: Workspace) -> App:
                 )
             view = (
                 search.value,
+                favorites_only,
+                manager.favorites,
+                state_filter.value,
                 manager.recent if recent_only else None,
                 *(
                     (key, p.state, p.port, p.address)
@@ -806,6 +910,7 @@ def dashboard(manager: Workspace) -> App:
 
         sync(initial=True)
         search.on_value_change(sync)
+        state_filter.on_value_change(sync)
         ui.timer(0.5, sync)
         with ui.column().classes("templates"):
             with ui.row().classes("w-full items-center"):
@@ -848,9 +953,12 @@ def dashboard(manager: Workspace) -> App:
                 restoreFocus.disconnect();
                 if (document.activeElement !== document.body) return;
                 const row = document.querySelector(`[data-project="${CSS.escape(key)}"]`);
-                if (!row) return;
+                if (!row) {
+                    document.querySelector('.favorites-filter')?.focus();
+                    return;
+                }
                 const actions = [...row.querySelectorAll('button,a')];
-                const next = actions.find(el => el.textContent === label)
+                const next = actions.find(el => (el.getAttribute('aria-label') || el.textContent) === label)
                     || row.querySelector('[data-run]');
                 next?.focus();
             });
@@ -860,7 +968,7 @@ def dashboard(manager: Workspace) -> App:
                 const control = event.target.closest('.project-line :is(button,a)');
                 if (!control) return;
                 const key = control.closest('.project-line').dataset.project;
-                tracked = {control, key, label: control.textContent};
+                tracked = {control, key, label: control.getAttribute('aria-label') || control.textContent};
                 restoreFocus.observe(document.body, {subtree:true, childList:true});
                 control.addEventListener('blur', () => requestAnimationFrame(() => {
                     if (tracked?.control === control && control.isConnected && document.activeElement !== control) {
