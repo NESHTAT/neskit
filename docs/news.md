@@ -2,6 +2,12 @@
 
 [Русский](ru/news.md)
 
+## 30 December 2026 · Neskit 0.1.0a79 { #a79 }
+
+**Start a Python project from the keyboard.** Accept the suggested name
+with Enter, then press Enter on **Start**. The counter now has a **Reset**
+button. [Try a template](workspace.md#starters).
+
 ## 30 December 2026 · Neskit 0.1.0a78 { #a78 }
 
 **Check a backup before moving it.** Run `neskit check-backup orders.nkbackup`

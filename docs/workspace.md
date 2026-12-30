@@ -17,6 +17,19 @@ Use **Open full editor** to add more components, or **Download app.py**
 to work with the generated file. **Blank canvas** starts an empty app.
 **Choose a layout** opens editable examples.
 
+## Start from a Python template { #starters }
+
+1. Select **New project** or **Use template** in a live preview.
+   Workspace suggests `counter` for the counter, then `counter-2`, `counter-3`
+   and so on if earlier names are taken.
+2. Keep the suggestion or type a name. Switching templates updates the
+   suggestion but keeps your custom name. If another tab takes the name,
+   correct it in the same dialog.
+3. Press Enter in the name field. Focus moves to **Start**. Press Enter
+   again and select **Open app**.
+4. In the counter, **Increment** adds one and **Reset** returns to zero.
+   Edit `app.py` in the project folder to customize the app.
+
 ## Recent projects { #recent }
 
 Select **Recent** under **Projects** to see up to five projects, newest first.

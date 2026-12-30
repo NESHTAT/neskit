@@ -256,6 +256,20 @@ class Workspace:
             # History is optional; a read-only workspace must still launch apps.
             pass
 
+    def suggest_name(self, template: str) -> str:
+        if template not in CATALOG:
+            raise ValueError("Unknown template")
+        candidate = template
+        suffix = 1
+        while self._occupied(candidate):
+            suffix += 1
+            candidate = f"{template}-{suffix}"
+        return candidate
+
+    def _occupied(self, name: str) -> bool:
+        folder = self.root / name
+        return name in self.projects or folder.exists() or folder.is_symlink()
+
     def create(self, name: str, template: str) -> None:
         self._write(name, template, source(template))
 
@@ -268,10 +282,9 @@ class Workspace:
             raise ValueError(
                 "Use 1–48 letters A–Z, digits, hyphens or underscores. Start with a letter or digit."
             )
-        folder = self.root / name
-        if name in self.projects or folder.exists() or folder.is_symlink():
+        if self._occupied(name):
             raise ValueError("That name is already in use.")
-        return folder
+        return self.root / name
 
     async def download_backup(self, name: str) -> bytes:
         project = self.projects[name]
@@ -365,6 +378,95 @@ def dashboard(manager: Workspace) -> App:
         )
         manager.remember(key)
 
+    def starter_dialog(
+        created: Callable[[str], None], preview: str | None = None
+    ) -> Callable[[str], None]:
+        key = preview or "counter"
+        suggested = ""
+        with ui.dialog() as dialog, ui.card().classes("ok-card w-full max-w-lg"):
+            title = t("New project")
+            ui.label(f"{title} · {t(key)}" if preview else title).classes("text-2xl")
+            name = (
+                ui.input(t("Project name"))
+                .props("autofocus outlined maxlength=48")
+                .classes("w-full")
+            )
+            error = ui.label().props("role=alert").classes("text-negative")
+            error.set_visibility(False)
+            name.on_value_change(lambda: error.set_visibility(False))
+
+            def choose(value: str) -> None:
+                nonlocal key, suggested
+                key = value
+                if name.value == suggested:
+                    suggested = manager.suggest_name(key)
+                    name.set_value(suggested)
+                hint.set_text(t(CATALOG[key]))
+
+            if preview:
+                ui.label(
+                    t(
+                        "The project starts with the original sample data.",
+                        "В проекте будут исходные демонстрационные данные.",
+                    )
+                ).classes("ok-muted")
+            else:
+                template = (
+                    ui.select(
+                        {k: t(k) for k in CATALOG},
+                        value=key,
+                        label=t("Template", "Шаблон"),
+                    )
+                    .props("outlined")
+                    .classes("w-full")
+                )
+                hint = ui.label(t(CATALOG[key])).classes("ok-muted")
+                template.on_value_change(lambda e: choose(e.value))
+
+            pending = ""
+
+            def create() -> None:
+                nonlocal pending
+                if not dialog.value:
+                    return
+                project = name.value.strip()
+                try:
+                    manager.create(project, key)
+                except (ValueError, OSError) as exc:
+                    error.set_text(t(str(exc)))
+                    error.set_visibility(True)
+                    name.run_method("focus")
+                    return
+                pending = project
+                dialog.close()
+
+            def after_close() -> None:
+                nonlocal pending
+                if pending:
+                    project, pending = pending, ""
+                    created(project)
+
+            dialog.on("hide", after_close)
+            name.on(
+                "keydown.enter",
+                create,
+                js_handler="e => { if (!e.repeat && !e.isComposing) emit() }",
+            )
+            with ui.row():
+                ui.button(t("Create project"), on_click=create).props("no-caps")
+                ui.button(t("Cancel"), on_click=dialog.close).props("flat no-caps")
+
+        def open_dialog(value: str) -> None:
+            nonlocal suggested
+            if not preview:
+                template.set_value(value)
+            suggested = manager.suggest_name(value)
+            name.set_value(suggested)
+            error.set_visibility(False)
+            dialog.open()
+
+        return open_dialog
+
     def register_preview(key: str) -> None:
         @app.page(f"/preview/{key}")
         def preview() -> None:
@@ -375,37 +477,14 @@ def dashboard(manager: Workspace) -> App:
                 .ok-panel pre {overflow:auto}
                 .ok-panel .nicegui-code {max-width:100%}
             """)
-            with ui.dialog() as dialog, ui.card().classes("ok-card w-full max-w-lg"):
-                ui.label(f"{t('New project')} · {t(key)}").classes("text-2xl")
-                name = (
-                    ui.input(t("Project name"))
-                    .props("outlined maxlength=48")
-                    .classes("w-full")
-                )
-                ui.label(
-                    t(
-                        "The project starts with the original sample data.",
-                        "В проекте будут исходные демонстрационные данные.",
-                    )
-                ).classes("ok-muted")
-
-                def create() -> None:
-                    try:
-                        manager.create(name.value.strip(), key)
-                    except (ValueError, OSError) as exc:
-                        ui.notify(t(str(exc)), type="negative")
-                        return
-                    dialog.close()
-                    ui.navigate.to("/#projects")
-
-                with ui.row():
-                    ui.button(t("Create project"), on_click=create).props("no-caps")
-                    ui.button(t("Cancel"), on_click=dialog.close).props("flat no-caps")
+            pick = starter_dialog(
+                lambda project: ui.navigate.to(f"/#projects/{project}"), key
+            )
             with ui.row().classes("w-full items-center justify-between"):
                 ui.link(t("Templates"), "/#templates")
                 ui.label(f"{t('Live preview')} · {t(key)}").classes("font-mono")
                 ui.button(
-                    t("Use template", "Использовать шаблон"), on_click=dialog.open
+                    t("Use template", "Использовать шаблон"), on_click=lambda: pick(key)
                 ).props("no-caps")
             starter_preview(key)
 
@@ -415,10 +494,7 @@ def dashboard(manager: Workspace) -> App:
     @app.page("/")
     def home() -> None:
         install()
-        creator: ui.dialog
-        name: ui.input
         search: ui.input
-        template: ui.select
         ui.add_css(
             Path(__file__).with_name("workspace.css").read_text(encoding="utf-8")
         )
@@ -504,38 +580,16 @@ def dashboard(manager: Workspace) -> App:
             search.set_value("")
             sync()
 
-        def create() -> None:
-            try:
-                manager.create(name.value.strip(), template.value)
-            except (ValueError, OSError) as exc:
-                ui.notify(t(str(exc)), type="negative")
-                return
-            name.set_value("")
-            creator.close()
+        def created(project: str) -> None:
             reset_filters()
-            scroll(".project-head")
+            ui.run_javascript(f"""requestAnimationFrame(() => {{
+                const action = document.querySelector('[data-project="{project}"] [data-start]');
+                action?.focus({{preventScroll:true}});
+                action?.scrollIntoView({{block:'center', behavior:
+                    matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'}});
+            }})""")
 
-        with ui.dialog() as creator, ui.card().classes("ok-card w-full max-w-lg"):
-            ui.label(t("New project")).classes("text-2xl")
-            name = (
-                ui.input(t("Project name"), placeholder="my-app")
-                .props("outlined maxlength=48")
-                .classes("w-full")
-            )
-            template = (
-                ui.select(
-                    {k: t(k) for k in CATALOG},
-                    value="counter",
-                    label=t("Template", "Шаблон"),
-                )
-                .props("outlined")
-                .classes("w-full")
-            )
-            hint = ui.label(t(CATALOG["counter"])).classes("ok-muted")
-            template.on_value_change(lambda: hint.set_text(t(CATALOG[template.value])))
-            with ui.row():
-                ui.button(t("Create project"), on_click=create).props("no-caps")
-                ui.button(t("Cancel"), on_click=creator.close).props("flat no-caps")
+        pick = starter_dialog(created)
 
         # Issue the document-scoped upload cookie before the dialog is mounted.
         ui.context.client.request.state.ok_upload_client = ui.context.client.id
@@ -717,9 +771,9 @@ def dashboard(manager: Workspace) -> App:
                 .props("outlined dense")
                 .classes("project-state")
             )
-            ui.button(t("New project"), on_click=creator.open).props("no-caps").classes(
-                "primary-action"
-            )
+            ui.button(t("New project"), on_click=lambda: pick("counter")).props(
+                "no-caps"
+            ).classes("primary-action")
             ui.button(t("Restore backup"), on_click=restore_dialog).props(
                 "outline no-caps"
             )
@@ -924,10 +978,6 @@ def dashboard(manager: Workspace) -> App:
                     "Это примеры приложений на Python. Откройте предпросмотр или нажмите на название, чтобы создать копию для редактирования в app.py.",
                 )
             ).classes("ok-muted")
-
-            def pick(key: str) -> None:
-                template.set_value(key)
-                creator.open()
 
             def option(key: str, description: str) -> None:
                 with ui.column().classes("starter"):

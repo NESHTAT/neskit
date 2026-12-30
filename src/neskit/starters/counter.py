@@ -9,6 +9,7 @@ def home() -> None:
     nk.title("Hello, Neskit")
     nk.metric("Count", count)
     nk.button("Increment", lambda: count.update(lambda n: n + 1))
+    nk.button("Reset", count.reset)
 
 
 if __name__ == "__main__":

@@ -219,7 +219,7 @@ RU = {
     "checklist": "Список задач",
     "crm": "CRM",
     "finance": "Финансы",
-    "State, buttons and a live metric": "Состояние, кнопки и обновляемый показатель",
+    "Increment a live counter and reset it to zero": "Увеличивайте значение счётчика и сбрасывайте его до нуля",
     "Regional sales, a chart and a linked total": "Продажи по регионам, график и итоговая сумма",
     "Search, sort and export a delivery queue": "Поиск, сортировка и экспорт списка доставок",
     "Validate a workshop booking before submission": "Проверка записи на мастер-класс перед отправкой",
