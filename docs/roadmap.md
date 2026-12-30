@@ -7,7 +7,7 @@ to another machine without a hosted service.
 [36 work items · CSV](downloads/roadmap.csv){ download="" .download }
 &nbsp; [Work map](#plan) · [Русский](ru/roadmap.md) · [Builder](builder.md)
 
-**Source preview · a77.** Build a multi-page app, connect actions, import
+**Source preview · a78.** Build a multi-page app, connect actions, import
 CSV or Excel, map a form to SQLite, and export Python and a visual draft.
 [Conditional questionnaires](builder.md#conditional-fields) are separate
 from SQLite forms. This is not a qualified Public Alpha.
@@ -15,8 +15,9 @@ from SQLite forms. This is not a qualified Public Alpha.
 ## Next milestone: first run { #first-run }
 
 **Sprint plan:** [Recent projects](workspace.md#recent) are available in a76.
-In a77, [star projects and filter by status](workspace.md#favorites). Next: test installation and backup
-recovery on a clean machine before the Alpha review.
+In a77, [star projects and filter by status](workspace.md#favorites).
+In a78, [check backups](workspace.md#backup) and test recovery in an isolated
+wheel environment. Clean-machine trials are still needed before the Alpha review.
 
 1. [Try Workspace or install the package](quickstart.md). The same
    package serves visual users and Python developers. A PyPI release needs

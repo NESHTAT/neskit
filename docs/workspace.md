@@ -142,6 +142,18 @@ servers. Recent output stays in memory and clears on the next start.
 
 ## Backup and restore { #backup }
 
+To check an existing file without creating a project, use the installed CLI:
+
+```bash
+neskit check-backup orders.nkbackup
+neskit check-backup orders.nkbackup --json
+```
+
+The same validator used by restore checks the checksum, designs and records.
+JSON reports `revisions`, `records` and `port` (`0` means automatic).
+Invalid or unreadable files return exit code `2` with a message on stderr.
+Validation does not test disk space, port availability or app startup.
+
 1. Save your changes in Builder. In Workspace, **Stop** the project and
    choose **Backup**. Keep the downloaded `.nkbackup` file private. It
    contains unencrypted records, including tables from earlier revisions.

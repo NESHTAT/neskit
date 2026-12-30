@@ -56,6 +56,11 @@ def main() -> None:
         "check", help="Check Python syntax without executing the file"
     )
     check.add_argument("file", type=Path, nargs="?", default=Path("app.py"))
+    verify = commands.add_parser(
+        "check-backup", help="Validate a Neskit backup without restoring it"
+    )
+    verify.add_argument("file", type=Path)
+    verify.add_argument("--json", action="store_true", help="Print summary as JSON")
     create = commands.add_parser(
         "create", help="Create a starter app in a new directory"
     )
@@ -97,6 +102,31 @@ def main() -> None:
     if args.command == "templates":
         for name, description in CATALOG.items():
             print(f"{name:12} {description}")
+        return
+    if args.command == "check-backup":
+        from . import backup
+
+        if not args.file.is_file():
+            parser.error("Expected an existing backup file.")
+        try:
+            with args.file.open("rb") as stream:
+                data, _ = backup.unpack(stream.read(backup.LIMIT + 1))
+        except OSError:
+            parser.error("Cannot read backup file.")
+        except ValueError as exc:
+            parser.error(str(exc))
+        summary = {
+            "revisions": len(data["history"]),
+            "records": len(data["rows"]),
+            "port": data["port"],
+        }
+        if args.json:
+            print(json.dumps(summary))
+        else:
+            print(
+                f"Backup OK: {summary['revisions']} revisions, "
+                f"{summary['records']} records, port {summary['port'] or 'auto'}"
+            )
         return
     if args.command == "check":
         if args.file.suffix != ".py" or not args.file.is_file():

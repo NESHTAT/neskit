@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a78 · Backup verification
+
+- Validate a backup without restoring it using `neskit check-backup FILE [--json]`.
+- Exercise restore, launch and re-export of a project with history and SQLite in the installed-wheel smoke test.
+
 ## 0.1.0a77 · Workspace favorites
 
 - Star projects across restarts and combine Favorites, Recent, search and live status filters.
