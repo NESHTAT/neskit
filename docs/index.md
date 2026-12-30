@@ -4,7 +4,7 @@ hide: [toc]
 
 # API reference
 
-[Build your first app](quickstart.md) · [What's new in a77: favorites and status filters](news.md)
+[Build your first app](quickstart.md) · [What's new in a78: check a backup](news.md)
 
 Try a control here, or [customize a slider](reference/slider.md) and download the Python app.
 

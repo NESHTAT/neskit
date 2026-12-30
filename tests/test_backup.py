@@ -1,16 +1,32 @@
 import asyncio
 import hashlib
 import json
+import sys
 import zlib
 from dataclasses import replace
 
 import pytest
 
 from neskit import backup
+from neskit.cli import main
 from neskit.layouts import order_insights
 from neskit.records_table import RecordsTable
 from neskit.revisions import History
 from neskit.workspace import Workspace
+
+
+def test_check_backup_rejects_bad_input(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "demo.nkbackup"
+    monkeypatch.setattr(sys, "argv", ["neskit", "check-backup", str(path), "--json"])
+    for blob in (None, b"broken", b"x" * (backup.LIMIT + 1)):
+        if blob is not None:
+            path.write_bytes(blob)
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 2
+        captured = capsys.readouterr()
+        assert not captured.out and "error:" in captured.err
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_restore_in_another_workspace(tmp_path):

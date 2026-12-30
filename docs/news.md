@@ -2,6 +2,12 @@
 
 [Русский](ru/news.md)
 
+## 30 December 2026 · Neskit 0.1.0a78 { #a78 }
+
+**Check a backup before moving it.** Run `neskit check-backup orders.nkbackup`
+to check designs and SQLite records without creating a project. Add `--json`
+for a summary without record contents. [Recovery guide](workspace.md#backup).
+
 ## 30 December 2026 · Neskit 0.1.0a77 { #a77 }
 
 **Find the apps you use most.** Star a project in Workspace, select

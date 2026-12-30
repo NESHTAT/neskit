@@ -1,5 +1,7 @@
 """Use the test runner's browser to drive a fresh, Python-only wheel install."""
 
+import asyncio
+import json
 import os
 import signal
 import socket
@@ -7,9 +9,27 @@ import subprocess
 import tempfile
 import time
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
+
+
+async def recovery_fixture(root: Path):
+    from neskit.layouts import order_insights
+    from neskit.records_table import RecordsTable
+    from neskit.workspace import Workspace
+
+    source = Workspace(root)
+    history = source.create_draft("Original", order_insights())
+    first = history.open()
+    block = first.draft.blocks[1]
+    table = RecordsTable(block.uid, block.value, path=history.directory / "app.sqlite3")
+    await table.write(
+        {"Customer": "Demo Finch", "Region": "West", "Units": "4", "Amount": "42.50"}
+    )
+    history.save(first, replace(first.draft, home="Ledger"))
+    return await source.download_backup("Original")
 
 
 def main():
@@ -35,6 +55,9 @@ def main():
         check=True,
     )
     cli = python.with_name("neskit")
+    # Transfer only the backup; remove the synthetic source before restoring.
+    with tempfile.TemporaryDirectory() as source:
+        blob = asyncio.run(recovery_fixture(Path(source)))
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
         browser = p.chromium.launch(
             channel=os.getenv("BROWSER_CHANNEL", "chrome"), args=["--disable-gpu"]
@@ -49,6 +72,28 @@ def main():
         assert "import neskit as nk" in (Path(temp) / "demo/app.py").read_text()
         invoke("create", "sales", "--template", "dashboard")
         invoke("check", "sales/app.py")
+        backup_file = Path(temp) / "orders.nkbackup"
+        backup_file.write_bytes(blob)
+        checked = subprocess.run(
+            [cli, "check-backup", backup_file, "--json"],
+            cwd=temp,
+            env=env,
+            check=True,
+            capture_output=True,
+        )
+        assert json.loads(checked.stdout) == {"revisions": 2, "records": 1, "port": 0}
+        assert b"Demo Finch" not in checked.stderr
+        broken = Path(temp) / "broken.nkbackup"
+        broken.write_bytes(blob[:-1])
+        rejected = subprocess.run(
+            [cli, "check-backup", broken, "--json"],
+            cwd=temp,
+            env=env,
+            capture_output=True,
+        )
+        assert rejected.returncode == 2 and not rejected.stdout
+        assert b"Demo Finch" not in rejected.stderr
+        assert not (Path(temp) / "neskit-apps").exists()
         # Generate the archive in the development SDK and run in the wheel venv.
         from neskit.builder import finance_draft, python_source
         from neskit.layouts import order_insights
@@ -80,6 +125,30 @@ def main():
             page = browser.new_context(locale="en-US").new_page()
             page.goto(f"http://127.0.0.1:{port}/")
             if command == "workspace":
+                from neskit.backup import unpack
+
+                page.get_by_role("button", name="Restore backup").click()
+                page.get_by_label("New project name").fill("Recovered")
+                page.locator('input[type="file"]').set_input_files(backup_file)
+                page.get_by_role("button", name="Restore as new project").click()
+                card = page.get_by_role("group", name="Recovered", exact=True)
+                start = card.get_by_role("button", name="Start", exact=True)
+                expect(start).to_be_visible(timeout=15000)
+                start.click()
+                restored = card.get_by_role("link", name="Open app")
+                expect(restored).to_be_visible(timeout=15000)
+                app = page.context.new_page()
+                app.goto(restored.get_attribute("href"))
+                expect(app.get_by_role("cell", name="Demo Finch")).to_be_visible()
+                app.get_by_role("link", name="Insights").click()
+                expect(app.get_by_text("Total: 42.50", exact=False)).to_be_visible()
+                app.close()
+                card.get_by_role("button", name="Stop").click()
+                expect(start).to_be_visible(timeout=15000)
+                with page.expect_download(timeout=15000) as exported:
+                    card.get_by_role("button", name="Backup", exact=True).click()
+                # The installed wheel must read back all revisions and SQLite rows.
+                assert unpack(exported.value.path().read_bytes()) == unpack(blob)
                 page.locator('a[href="/preview/finance"]').click(timeout=5000)
                 page.get_by_label("From", exact=True).fill("2026-02-01")
                 page.get_by_label("Through", exact=True).fill("2026-02-07")
@@ -87,8 +156,9 @@ def main():
                 page.get_by_text("Use template").click()
                 page.get_by_label("Project name").fill("Budget")
                 page.get_by_text("Create project", exact=True).click()
-                page.get_by_role("button", name="Start", exact=True).click()
-                link = page.locator(".project-line a")
+                budget = page.get_by_role("group", name="Budget", exact=True)
+                budget.get_by_role("button", name="Start", exact=True).click()
+                link = budget.get_by_role("link", name="Open app")
                 expect(link).to_be_visible(timeout=10000)
                 page.goto(link.get_attribute("href"))
                 expect(page.get_by_text("9 of 9 transactions")).to_be_visible()
