@@ -2,6 +2,12 @@
 
 [Русский](ru/news.md)
 
+## 30 December 2026 · Neskit 0.1.0a76 { #a76 }
+
+**Pick up where you left off.** Select [Recent](workspace.md#recent) to see
+the last five projects you launched or opened in Builder. Reopening a project
+moves it to the top without adding a duplicate. Failed launches do not count.
+
 ## 24 December 2026 · Neskit 0.1.0a75 { #a75 }
 
 **Save your project and go straight to its card.** Builder shows naming rules

@@ -17,6 +17,16 @@ Use **Open full editor** to add more components, or **Download app.py**
 to work with the generated file. **Blank canvas** starts an empty app.
 **Choose a layout** opens editable examples.
 
+## Recent projects { #recent }
+
+Select **Recent** under **Projects** to see up to five projects, newest first.
+A successful launch or opening a saved project in Builder moves it to the top.
+Search narrows these results. Select **Recent** again to keep the search
+and return to all projects.
+
+Workspace stores only names in `.neskit-recent.json` in the shared Workspace
+folder. If it cannot write there, new history lasts until Workspace stops.
+
 ## Language and local folder
 
 Workspace uses the preferred supported browser language. Choose **RU** or

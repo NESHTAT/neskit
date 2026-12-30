@@ -2928,6 +2928,39 @@ def test_workspace_preview(page, tmp_path):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_recent_projects(page):
+    root = page.url
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto(root + "?lang=ru")
+    toggle = page.get_by_role("button", name="Недавние", exact=True)
+    toggle.focus()
+    page.keyboard.press("Enter")
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".empty")).to_contain_text("Запустите приложение")
+    for key in ("Atlas", "Notes"):
+        page.goto(root + "builder?example=first-app&lang=en")
+        page.get_by_role("button", name="Save to Workspace").click()
+        page.get_by_label("Project name").fill(key)
+        page.get_by_role("button", name="Save project").click()
+        expect(page.get_by_role("group", name=key, exact=True)).to_be_visible()
+    page.get_by_role("group", name="Atlas").get_by_role(
+        "button", name="Edit project"
+    ).click()
+    expect(page.locator(".builder-preview")).to_contain_text("My reading tracker")
+    page.goto(root + "?lang=ru")
+    toggle.click()
+    cards = page.locator(".project-line")
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_have_attribute("data-project", "Atlas")
+    page.get_by_label("Поиск проектов").fill("notes")
+    expect(cards).to_have_count(0)
+    toggle.click()
+    expect(cards.first).to_have_attribute("data-project", "Notes")
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_workspace_manager(page):
     page.set_default_timeout(6000)
     page.get_by_role("button", name="counter", exact=True).click()
