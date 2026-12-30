@@ -49,6 +49,24 @@ def test_catalog(tmp_path):
     assert restored.projects["budget"].template == "finance"
 
 
+def test_recent_projects(tmp_path):
+    manager = Workspace(tmp_path)
+    for key in "abcdef":
+        manager.create(key, "counter")
+        manager.remember(key)
+    manager.remember("c")
+    assert Workspace(tmp_path).recent == ("c", "f", "e", "d", "b")
+    path = tmp_path / ".neskit-recent.json"
+    path.write_text('["missing", "a", "a", {}, "b"]')
+    assert Workspace(tmp_path).recent == ("a", "b")
+    path.write_text("invalid")
+    assert Workspace(tmp_path).recent == ()
+    path.unlink()
+    path.mkdir()
+    manager.remember("a")
+    assert manager.recent[0] == "a" and path.is_dir()
+
+
 def test_busy_port_and_shutdown(tmp_path, monkeypatch):
     monkeypatch.setenv("NICEGUI_PORT", "8096")
     monkeypatch.setenv("NICEGUI_HOST", "localhost")
@@ -66,6 +84,7 @@ def test_busy_port_and_shutdown(tmp_path, monkeypatch):
             manager.start("test")
             await project.task
             assert project.state == "Failed" and not project.address and project.logs
+            assert not manager.recent
         project.configure(0)
         manager.start("test")
         try:
@@ -73,6 +92,7 @@ def test_busy_port_and_shutdown(tmp_path, monkeypatch):
                 while project.state == "Starting":
                     await asyncio.sleep(0.05)
             assert project.state == "Running", project.logs
+            assert manager.recent == ("test",)
             assert not any("Ignoring NICEGUI_" in line for line in project.logs)
             process = project.process
             manager.start("test")

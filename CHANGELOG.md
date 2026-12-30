@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0a76 · Recent projects
+
+- Filter and search the five most recent successful launches and Builder opens. Store names in the Workspace folder across restarts.
+- Keep the action sequence and step controls up to date when removing steps in Builder.
+
 ## 0.1.0a75 · From save to start
 
 - Show project naming rules and inline save errors in Builder. Focus Start on the newly created Workspace card without starting a process automatically.

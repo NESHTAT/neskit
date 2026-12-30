@@ -895,9 +895,11 @@ def test_event_editor_order(page):
         steps.first.get_by_role("button", name="Duplicate step").click()
     expect(page.get_by_role("button", name="Add step")).to_be_disabled()
     expect(steps.last.get_by_role("button", name="Duplicate step")).to_be_disabled()
-    for _ in range(2):
+    for remaining in (3, 2):
         steps.first.get_by_role("button", name="Remove step").click()
-    expect(steps).to_have_count(2)
+        expect(steps).to_have_count(remaining)
+        expect(page.get_by_role("button", name="Add step")).to_be_enabled()
+    expect(flow).to_contain_text("3. Add 3")
     assert dialog.locator(".ok-card").evaluate("el => el.scrollWidth <= el.clientWidth")
     click("Add block")
     preview = page.locator(".builder-preview")
@@ -2925,6 +2927,39 @@ def test_workspace_preview(page, tmp_path):
     expect(page.locator(".project-line a")).to_be_visible(timeout=10000)
     expect(page.locator(".project-line")).to_contain_text("demo")
     assert (root / "demo/app.py").read_bytes() == download.value.path().read_bytes()
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_recent_projects(page):
+    root = page.url
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto(root + "?lang=ru")
+    toggle = page.get_by_role("button", name="Недавние", exact=True)
+    toggle.focus()
+    page.keyboard.press("Enter")
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".empty")).to_contain_text("Запустите приложение")
+    for key in ("Atlas", "Notes"):
+        page.goto(root + "builder?example=first-app&lang=en")
+        page.get_by_role("button", name="Save to Workspace").click()
+        page.get_by_label("Project name").fill(key)
+        page.get_by_role("button", name="Save project").click()
+        expect(page.get_by_role("group", name=key, exact=True)).to_be_visible()
+    page.get_by_role("group", name="Atlas").get_by_role(
+        "button", name="Edit project"
+    ).click()
+    expect(page.locator(".builder-preview")).to_contain_text("My reading tracker")
+    page.goto(root + "?lang=ru")
+    toggle.click()
+    cards = page.locator(".project-line")
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_have_attribute("data-project", "Atlas")
+    page.get_by_label("Поиск проектов").fill("notes")
+    expect(cards).to_have_count(0)
+    toggle.click()
+    expect(cards.first).to_have_attribute("data-project", "Notes")
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)

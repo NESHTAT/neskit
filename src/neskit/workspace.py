@@ -8,6 +8,7 @@ import socket
 import sqlite3
 import sys
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -22,13 +23,14 @@ from .core import App
 from .gallery import starter_preview
 from .i18n import install, ru, switcher, t
 from .layout import grid
-from .revisions import History
+from .revisions import History, _atomic
 from .starters import CATALOG, source
 from .theme import Theme
 from .theme_library import ThemeLibrary
 
 NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}")
 MANIFEST = ".neskit.json"
+RECENT_LIMIT = 5
 
 
 @dataclass
@@ -89,7 +91,7 @@ class Project:
         except ProcessLookupError:
             await proc.wait()
 
-    async def run(self) -> None:
+    async def run(self, on_ready: Callable[[], None] | None = None) -> None:
         reader = None
         try:
             if self.state == "Stopping":
@@ -137,6 +139,8 @@ class Project:
                 if self.state == "Starting":
                     self.address = f"http://127.0.0.1:{port}/"
                     self.state = "Running"
+                    if on_ready:
+                        on_ready()
                 break
             else:
                 self.logs.append("Startup timed out after 15 seconds.")
@@ -196,6 +200,32 @@ class Workspace:
             except (OSError, ValueError, TypeError, KeyError):
                 continue
             self.projects[folder.name] = project
+        self._recent_file = self.root / ".neskit-recent.json"
+        self.recent = self._load_recent()
+
+    def _load_recent(self) -> tuple[str, ...]:
+        path = self._recent_file
+        try:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 1024:
+                return ()
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            return ()
+        if not isinstance(data, list):
+            return ()
+        return tuple(
+            dict.fromkeys(k for k in data if isinstance(k, str) and k in self.projects)
+        )[:RECENT_LIMIT]
+
+    def remember(self, key: str) -> None:
+        if key not in self.projects:
+            return
+        self.recent = (key, *(k for k in self.recent if k != key))[:RECENT_LIMIT]
+        try:
+            _atomic(self._recent_file, json.dumps(self.recent))
+        except (OSError, ValueError):
+            # History is optional; a read-only workspace must still launch apps.
+            pass
 
     def create(self, name: str, template: str) -> None:
         self._write(name, template, source(template))
@@ -255,7 +285,7 @@ class Workspace:
             raise ValueError("Four apps are active. Stop one first.")
         project.state = "Starting"
         project.logs.clear()
-        project.task = asyncio.create_task(project.run())
+        project.task = asyncio.create_task(project.run(lambda: self.remember(name)))
 
     async def shutdown(self) -> None:
         self.closing = True
@@ -304,6 +334,7 @@ def dashboard(manager: Workspace) -> App:
             project_history=history,
             revision=revision,
         )
+        manager.remember(key)
 
     def register_preview(key: str) -> None:
         @app.page(f"/preview/{key}")
@@ -605,6 +636,22 @@ def dashboard(manager: Workspace) -> App:
             search = ui.input(t("Filter projects", "Поиск проектов")).props(
                 "outlined dense clearable"
             )
+            recent_only = False
+
+            def toggle_recent() -> None:
+                nonlocal recent_only
+                recent_only = not recent_only
+                recent_button.props(f'aria-pressed="{str(recent_only).lower()}"')
+                sync()
+
+            recent_button = (
+                ui.element("button")
+                .props('type="button" aria-pressed="false"')
+                .on("click", toggle_recent)
+                .classes("recent-filter")
+            )
+            with recent_button:
+                ui.label(t("Recent", "Недавние"))
             ui.button(t("New project"), on_click=creator.open).props("no-caps").classes(
                 "primary-action"
             )
@@ -704,12 +751,20 @@ def dashboard(manager: Workspace) -> App:
         @ui.refreshable
         def projects() -> None:
             query = (search.value or "").strip().lower()
-            matches = [
-                (key, p)
-                for key, p in manager.projects.items()
-                if query in f"{key} {p.template} {t(p.template)}".lower()
-            ]
-            if not matches:
+            keys = manager.recent if recent_only else reversed(manager.projects)
+            matches = []
+            for key in keys:
+                project = manager.projects[key]
+                if query in f"{key} {project.template} {t(project.template)}".lower():
+                    matches.append((key, project))
+            if recent_only and not manager.recent:
+                ui.label(
+                    t(
+                        "Start an app or edit a project to see it here.",
+                        "Запустите приложение или откройте проект в редакторе, чтобы он появился здесь.",
+                    )
+                ).classes("empty").props('role="status"')
+            elif not matches:
                 ui.label(
                     t("No matches", "Ничего не найдено")
                     if query
@@ -719,7 +774,7 @@ def dashboard(manager: Workspace) -> App:
                     )
                 ).classes("empty")
             with ui.column().classes("project-list gap-0"):
-                for key, project in reversed(matches):
+                for key, project in matches:
                     project_card(key, project)
 
         def sync(*, initial: bool = False) -> None:
@@ -730,6 +785,7 @@ def dashboard(manager: Workspace) -> App:
                 )
             view = (
                 search.value,
+                manager.recent if recent_only else None,
                 *(
                     (key, p.state, p.port, p.address)
                     for key, p in manager.projects.items()

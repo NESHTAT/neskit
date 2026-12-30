@@ -14,7 +14,7 @@ Neskit — открытый набор инструментов для Python о
 
 [![Форма с условными полями в конструкторе Neskit](docs/screens/builder-rules.png)](https://neskit.neshtat.ru/builder/)
 
-**Предварительная версия 0.1.0a75 из исходников.** Используйте в доверенной локальной среде. API может измениться. Сборка ещё не прошла проверку для Public Alpha и не опубликована в PyPI. [Первое приложение](https://neskit.neshtat.ru/ru/#local-builder) · [Новости](docs/ru/news.md).
+**Предварительная версия 0.1.0a76 из исходников.** Используйте в доверенной локальной среде. API может измениться. Сборка ещё не прошла проверку для Public Alpha и не опубликована в PyPI. [Первое приложение](https://neskit.neshtat.ru/ru/#local-builder) · [Новости](docs/ru/news.md).
 
 ## Попробуйте конструктор
 
@@ -27,6 +27,8 @@ uvx --python 3.12 --from . neskit workspace
 ```
 
 Откройте адрес из терминала. Нажмите **Build your first app**, измените заголовок и выберите **Go to counter**. Нажмите Enter, чтобы увеличить счётчик. Вернитесь через **Back to steps**, посмотрите код в **View Python** и скачайте `app.py`. Выберите **Save to Workspace** и назовите проект `books` или `books-2`, если имя занято. Нажмите Enter на **Start**, затем **Open app**. Остановите приложение на его карточке, а Workspace — сочетанием Ctrl+C в терминале.
+
+При следующем запуске нажмите **Недавние**. Вы увидите пять последних проектов, которые запускали или открывали в конструкторе. Повторное нажатие вернёт полный список.
 
 [Карта развития](docs/ru/roadmap.md) · [План в CSV](docs/downloads/roadmap.csv)
 
@@ -167,7 +169,7 @@ uv pip install -e '.[test,docs,data,xlsx]' --group dev
 uv build
 .venv/bin/python tests/check_dist.py
 uv venv --python 3.12 .venv-wheel
-uv pip install --python .venv-wheel/bin/python dist/neskit-0.1.0a75-py3-none-any.whl
+uv pip install --python .venv-wheel/bin/python dist/neskit-0.1.0a76-py3-none-any.whl
 uv pip check --python .venv-wheel/bin/python
 .venv-wheel/bin/python -I benchmarks/inventory.py
 .venv/bin/python tests/wheel_smoke.py

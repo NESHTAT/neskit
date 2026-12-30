@@ -206,9 +206,14 @@ def _step_editor(
                 refresh()
 
         def remove() -> None:
+            if item not in rows:
+                return
             rows.remove(item)
-            row.delete()
-            refresh()
+            # The clicked button belongs to the row being removed. Keep the
+            # locale lookup in refresh bound to the surviving parent panel.
+            with panel:
+                row.delete()
+                refresh()
 
         def copy_step() -> None:
             append(op.value, target.value, number.value, rows.index(item) + 1)
