@@ -2930,6 +2930,48 @@ def test_workspace_preview(page, tmp_path):
 
 
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
+def test_workspace_favorites(page):
+    root = page.url
+    page.set_viewport_size({"width": 375, "height": 812})
+    for key in ("Atlas", "Notes"):
+        page.goto(root + "builder?example=first-app&lang=en")
+        page.get_by_role("button", name="Save to Workspace").click()
+        page.get_by_label("Project name").fill(key)
+        page.get_by_role("button", name="Save project").click()
+        card = page.get_by_role("group", name=key, exact=True)
+        expect(card.get_by_role("button", name="Start", exact=True)).to_be_focused()
+    star = page.get_by_role("button", name="Favorite: Atlas")
+    star.focus()
+    page.keyboard.press("Space")
+    expect(star).to_have_attribute("aria-pressed", "true")
+    expect(star).to_be_focused()
+    page.goto(root + "builder?project=Atlas&lang=en")
+    expect(page.locator(".builder-preview")).to_be_visible()
+    page.goto(root + "?lang=ru")
+    favorites = page.get_by_role("button", name="Избранное", exact=True)
+    favorites.click()
+    cards = page.locator(".project-line")
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_have_attribute("data-project", "Atlas")
+    page.get_by_role("button", name="Недавние").click()
+    search = page.get_by_label("Поиск проектов")
+    search.fill("atl")
+    status = page.get_by_role("combobox", name="Состояние проекта")
+    for option, n in (("Запущен", 0), ("Остановлен", 1)):
+        status.click()
+        page.get_by_role("option", name=option, exact=True).click()
+        expect(page.get_by_role("option")).to_have_count(0)
+        expect(cards).to_have_count(n)
+    page.get_by_role("button", name="Избранное: Atlas").click()
+    expect(favorites).to_be_focused()
+    expect(cards).to_have_count(0)
+    favorites.click()
+    expect(cards).to_have_count(1)
+    expect(search).to_have_value("atl")
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+
+
+@pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_recent_projects(page):
     root = page.url
     page.set_viewport_size({"width": 375, "height": 812})
@@ -2965,10 +3007,17 @@ def test_recent_projects(page):
 @pytest.mark.parametrize("page", ["workspace-manager"], indirect=True)
 def test_workspace_manager(page):
     page.set_default_timeout(6000)
+    page.get_by_role("button", name="Favorites", exact=True).click()
+    page.get_by_role("button", name="Recent", exact=True).click()
+    page.get_by_role("combobox", name="Project status").click()
+    page.get_by_role("option", name="Running", exact=True).click()
     page.get_by_role("button", name="counter", exact=True).click()
     expect(page.get_by_role("dialog")).to_be_visible()
     page.get_by_label("Project name").fill("clicks")
     page.get_by_role("button", name="Create project").click()
+    expect(page.get_by_role("button", name="Favorites", exact=True)).to_have_attribute(
+        "aria-pressed", "false"
+    )
     page.get_by_role("button", name="Settings", exact=True).click()
     expect(page.get_by_label("Port · 0 for automatic")).to_have_value("0")
     page.get_by_role("button", name="Save settings").click()

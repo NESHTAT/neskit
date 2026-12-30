@@ -202,6 +202,7 @@ RU = {
     "The original source is missing.": "Исходный блок удалён. Скопируйте выделение заново.",
     "Restore backup": "Восстановить из копии",
     "Stopped": "Остановлен",
+    "Up to 256 favorites. Remove one first.": "В избранном уже 256 проектов. Сначала уберите один.",
     "Starting": "Запускается",
     "Running": "Запущен",
     "Stopping": "Останавливается",

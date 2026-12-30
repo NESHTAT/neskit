@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0a77 · Workspace favorites
+
+- Star projects across restarts and combine Favorites, Recent, search and live status filters.
+
 ## 0.1.0a76 · Recent projects
 
 - Filter and search the five most recent successful launches and Builder opens. Store names in the Workspace folder across restarts.

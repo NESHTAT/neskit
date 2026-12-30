@@ -29,12 +29,15 @@ body.body--light {background:#121212;color:#171717;font-family:"Helvetica Neue",
 .ok-panel .q-btn,.ok-card .q-btn {border-radius:0;padding:8px 17px}
 .project-head .q-field {max-width:48%}
 .project-head .q-field__control {border-radius:0}
-.project-head {--recent-ink:#B83B0B;--recent-surface:#FFFFFF;--recent-active:#CC450A;--recent-on-active:#FFFFFF}
-@media(prefers-color-scheme:dark){.project-head {--recent-ink:#FF6B1A;--recent-surface:#1A1A1A}}
-.project-head .recent-filter {background:var(--recent-surface);color:var(--recent-ink);min-height:44px;padding:8px 14px;font-weight:500;cursor:pointer}
-.project-head .recent-filter[aria-pressed="true"] {background:var(--recent-active);color:var(--recent-on-active);text-decoration:underline;text-underline-offset:4px}
-.project-head .recent-filter:focus-visible {outline:2px solid var(--recent-active)!important;outline-offset:3px}
-@media(prefers-reduced-motion:no-preference){.project-head .recent-filter {transition:background-color .15s,color .15s}}
+.ok-panel {--filter-ink:#B83B0B;--filter-surface:#FFFFFF;--filter-active:#CC450A;--filter-on-active:#FFFFFF}
+@media(prefers-color-scheme:dark){.ok-panel {--filter-ink:#FF6B1A;--filter-surface:#1A1A1A}}
+.project-head .project-state {width:190px;max-width:100%}
+:is(.recent-filter,.favorites-filter,.project-favorite) {background:var(--filter-surface);color:var(--filter-ink);min-height:44px;padding:8px 14px;font-weight:500;cursor:pointer}
+.project-favorite {width:44px;padding:0;display:grid;place-items:center}
+:is(.recent-filter,.favorites-filter,.project-favorite)[aria-pressed="true"] {background:var(--filter-active);color:var(--filter-on-active)}
+:is(.recent-filter,.favorites-filter)[aria-pressed="true"] {text-decoration:underline;text-underline-offset:4px}
+:is(.recent-filter,.favorites-filter,.project-favorite):focus-visible {outline:2px solid var(--filter-active)!important;outline-offset:3px}
+@media(prefers-reduced-motion:no-preference){:is(.recent-filter,.favorites-filter,.project-favorite) {transition:background-color .15s,color .15s}}
 .project-line,.empty {width:100%;border-top:1px solid #bebebe;padding:17px 0}
 .project-line [data-run]:focus {outline:2px solid #1745df;outline-offset:3px}
 .project-name {width:30%;overflow-wrap:anywhere}

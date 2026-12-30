@@ -49,6 +49,35 @@ def test_catalog(tmp_path):
     assert restored.projects["budget"].template == "finance"
 
 
+def test_favorites_persist_and_reject_failed_writes(tmp_path):
+    manager = Workspace(tmp_path)
+    manager.create("Atlas", "counter")
+    manager.create("Notes", "counter")
+    manager.toggle_favorite("Notes")
+    manager.toggle_favorite("Atlas")
+    reopened = Workspace(tmp_path)
+    assert reopened.favorites == {"Atlas", "Notes"}
+    reopened.toggle_favorite("Notes")
+    assert Workspace(tmp_path).favorites == {"Atlas"}
+    path = tmp_path / ".neskit-favorites.json"
+    path.write_text('["missing", {}, "Atlas","Atlas"]')
+    assert Workspace(tmp_path).favorites == {"Atlas"}
+    path.write_text("invalid")
+    assert not Workspace(tmp_path).favorites
+    with pytest.raises(OSError):
+        reopened.toggle_favorite("Notes")
+    assert path.read_text() == "invalid"
+    path.write_text('["Notes"]')
+    reopened.toggle_favorite("Atlas")
+    assert reopened.favorites == {"Atlas", "Notes"}
+    reopened.toggle_favorite("Notes")
+    path.unlink()
+    path.mkdir()
+    with pytest.raises(OSError):
+        reopened.toggle_favorite("Notes")
+    assert reopened.favorites == {"Atlas"}
+
+
 def test_recent_projects(tmp_path):
     manager = Workspace(tmp_path)
     for key in "abcdef":
