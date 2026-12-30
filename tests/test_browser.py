@@ -895,9 +895,11 @@ def test_event_editor_order(page):
         steps.first.get_by_role("button", name="Duplicate step").click()
     expect(page.get_by_role("button", name="Add step")).to_be_disabled()
     expect(steps.last.get_by_role("button", name="Duplicate step")).to_be_disabled()
-    for _ in range(2):
+    for remaining in (3, 2):
         steps.first.get_by_role("button", name="Remove step").click()
-    expect(steps).to_have_count(2)
+        expect(steps).to_have_count(remaining)
+        expect(page.get_by_role("button", name="Add step")).to_be_enabled()
+    expect(flow).to_contain_text("3. Add 3")
     assert dialog.locator(".ok-card").evaluate("el => el.scrollWidth <= el.clientWidth")
     click("Add block")
     preview = page.locator(".builder-preview")
